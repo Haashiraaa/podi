@@ -10,7 +10,7 @@ from enum import IntEnum, StrEnum
 from typing import Any, Literal, TypedDict
 
 from numpy.typing import NDArray
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 
 
 # --------------------------------------------------------------------------------------
@@ -162,6 +162,9 @@ class Signal(BaseModel):
     tp1: float
     tp2: float
     candle_open_time: int  # ms since the epoch, of the candle that gave the signal
+    decimals: int | None = None  # price decimals of the market, from its tick size
+    headline: str = ""  # one line from the strategy shown under the title, e.g. the market condition
+    notes: list[str] = Field(default_factory=list)  # more lines from the strategy, shown after the prices
     context: dict[str, Any] = Field(default_factory=dict)  # strategy-specific facts
     extras: dict[str, Any] = Field(default_factory=dict)  # added by enrichers
 
@@ -196,6 +199,30 @@ class VolumeFilterSettings(BaseModel):
     min_range_pct: float = Field(default=1.0, ge=0, description="24h high-low as a percent of price")
     min_listing_days: float = Field(default=20, ge=0, description="newer listings lack history")
     top_n: int = Field(default=400, ge=0, description="keep the biggest N by volume; 0 keeps all")
+
+
+class MexcSettings(BaseModel):
+    """Where the MEXC futures list comes from and how often it is reloaded."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = "https://contract.mexc.com/api/v1/contract/detail"
+    refresh_hours: float = Field(default=24, gt=0)
+
+
+class NotifierSettings(BaseModel):
+    """What every notifier can switch."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    show_notes: bool = Field(default=True, description="include the strategy's extra lines")
+
+
+class TelegramSettings(NotifierSettings):
+    """A Telegram bot and the chat it posts to."""
+
+    bot_token: SecretStr = SecretStr("")
+    chat_id: str = ""
 
 
 class MomentumV4Settings(BaseModel):

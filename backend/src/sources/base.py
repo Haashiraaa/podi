@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from abc import abstractmethod
+from decimal import Decimal
 from typing import ClassVar
 
 import pandas as pd
@@ -43,3 +44,9 @@ def drop_forming(df: pd.DataFrame, now: int | None = None) -> pd.DataFrame:
     """Only the candles that have closed by `now` (default: this moment)."""
     cutoff = now_ms() if now is None else now
     return df[df["ct"] <= cutoff].reset_index(drop=True)
+
+
+def decimals_from_tick(tick: str) -> int:
+    """Price decimals a market shows: 0.0010 -> 3, 1 -> 0."""
+    exponent = Decimal(tick).normalize().as_tuple().exponent
+    return max(0, -int(exponent))

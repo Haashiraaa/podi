@@ -17,15 +17,21 @@ class Inbox(Notifier):
         return True
 
 
-def signal() -> Signal:
-    return Signal(symbol="BTCUSDT", timeframe="30m", side=Side.SHORT, kind=SignalKind.TREND,
-                  entry=100.5, sl=102, tp1=99, tp2=97.5, candle_open_time=0, extras={"mexc": "yes"})
+def signal(**extra: object) -> Signal:
+    return Signal.model_validate({
+        "symbol": "BTCUSDT", "timeframe": "30m", "side": Side.SHORT, "kind": SignalKind.TREND,
+        "entry": 100.5, "sl": 102, "tp1": 99, "tp2": 97.5, "candle_open_time": 0, **extra})
 
 
-def test_render_lists_the_trade_and_extras() -> None:
-    text = Inbox().render(signal())
-    assert text.splitlines() == ["BTCUSDT SHORT 30m", "Entry 100.5", "SL 102", "TP1 99",
-                                 "TP2 97.5", "mexc: yes"]
+def test_render_without_decimals_or_strategy_lines() -> None:
+    text = Inbox().render(signal(extras={"MEXC": "yes"}))
+    assert text.splitlines() == ["BTCUSDT SHORT 30m", "Entry 100.5", "SL 102", "TP1 99", "TP2 97.5", "MEXC: yes"]
+
+
+def test_render_places_headline_and_notes() -> None:
+    text = Inbox().render(signal(decimals=2, headline="Condition: X", notes=["Note"]))
+    assert text.splitlines() == ["BTCUSDT SHORT 30m", "Condition: X", "Entry 100.50", "SL 102.00",
+                                 "TP1 99.00", "TP2 97.50", "Note"]
 
 
 def test_notify_sends_the_rendered_text() -> None:
