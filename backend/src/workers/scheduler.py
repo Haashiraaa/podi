@@ -106,14 +106,15 @@ class Scheduler:
         self.runners = {r.id: self.runner_for(r) for r in rows}
         due = [self.runners[r.id] for r in rows if closes_at(r.config.timeframe, tick)]
         for runner in due:
-            self.run(runner)
+            self.run(runner, deadline=tick + SCAN_SECONDS[runner.config.timeframe])
         return len(due)
 
-    def run(self, runner: Runner) -> None:
-        """One scan for one setup. Errors are logged; the other setups still run."""
+    def run(self, runner: Runner, deadline: float | None = None) -> None:
+        """One scan for one setup, stopping at `deadline` (the next candle close). Errors
+        are logged; the other setups still run."""
         try:
             self.refresh(runner)
-            runner.scanner.scan(runner.symbols, DbSentSignals(self.sessions, runner.setup_id))
+            runner.scanner.scan(runner.symbols, DbSentSignals(self.sessions, runner.setup_id), deadline)
         except Exception:
             log.exception("setup %s: scan failed", runner.setup_id)
 

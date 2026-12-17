@@ -76,3 +76,8 @@ def plugins() -> Plugins:
 def config() -> ScanConfig:
     """Defaults, with room for the shortened recorded window."""
     return ScanConfig(min_bars=100)
+
+
+def replay_clock() -> float:
+    """A clock for scans of the recorded candles: early enough that their signals are fresh."""
+    return 0.0
