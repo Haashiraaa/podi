@@ -1,0 +1,117 @@
+name: CI
+
+# Runs on every push to any branch (so a branch is checked before it is ever merged) and can
+# be started by hand. It does not run on tags. The single job `ci-ok` at the bottom is the
+# one to mark as required in GitHub's branch protection: it is green only if everything
+# above it is green.
+#
+# Releases are skipped, to save Actions minutes: the release pull request and the
+# "chore(main): release X.Y.Z" commit it lands on main change only the version numbers and
+# CHANGELOG.md (see release-please-config.json), and the code in them was already tested on
+# its own branch and on main. That is the release-please branch below, and the `if:` on each
+# job. "Run workflow" by hand still runs everything.
+#
+# Jobs only run for what changed, also to save minutes (the `changes` job,
+# .github/scripts/ci_changes.sh): the backend checks run when backend/, scripts/, tests/ or
+# pyproject.toml changed, and never for a pull request titled `docs: ...`. A change to CI
+# itself, or any doubt, runs everything. A skipped job counts as passed in `ci-ok` only when
+# `changes` said to skip it.
+on:
+  push:
+    branches: ["**", "!release-please--**"]
+  workflow_dispatch:
+
+# A new push to the same branch cancels the run that is still going for the old one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: What changed
+    # not for the release commit on main (see the top of this file)
+    if: "${{ !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read     # to read the branch's pull request title
+    outputs:
+      backend: ${{ steps.decide.outputs.backend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0      # to compare the branch with main
+      - id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
+          BEFORE: ${{ github.event.before }}
+          REPO: ${{ github.repository }}
+          HEAD_MSG: ${{ github.event.head_commit.message }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/ci_changes.sh
+
+  backend:
+    name: Backend (lint, types, tests)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The tests run offline on generated candles: no database, no Binance, no secrets.
+    # When the database arrives (plan phase 3), add a postgres service here as Kairon does.
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint (ruff)
+        run: ruff check .
+
+      - name: Types (pyright)
+        run: pyright
+
+      - name: Tests
+        # -n auto: one worker per CPU core
+        run: pytest -q -n auto --cov=backend --cov-report=term:skip-covered
+
+  commit-style:
+    # Advisory only: it warns, it never fails. The changelog is written from commit messages,
+    # and a message that is not in the usual `type: summary` form is silently left out of it.
+    name: Commit messages (advisory)
+    if: github.ref != 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 .github/scripts/check_commit_messages.py origin/main
+
+  ci-ok:
+    name: ci-ok
+    needs: [changes, backend]
+    if: "${{ always() && !startsWith(github.event.head_commit.message, 'chore(main): release') }}"
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Everything required passed
+        # a job may be skipped only when `changes` worked and said it was not needed
+        run: |
+          echo "changes:  ${{ needs.changes.result }} (backend=${{ needs.changes.outputs.backend }})"
+          echo "backend:  ${{ needs.backend.result }}"
+          test "${{ needs.changes.result }}" = "success"
+          if [ "${{ needs.changes.outputs.backend }}" = "true" ]; then test "${{ needs.backend.result }}" = "success"; else test "${{ needs.backend.result }}" = "skipped"; fi

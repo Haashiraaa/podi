@@ -40,6 +40,13 @@ pytest
 
 The tests run offline on generated candles; they need no internet or Binance access.
 
+## CI and releases
+
+Every push runs CI (`.github/workflows/ci.yml`): ruff, pyright and the tests, only when backend
+code changed. `ci-ok` is the one check to require on `main`. Pull requests are squash-merged with a
+Conventional Commits title (`feat: ...`, `fix: ...`, `chore: ...`), and release-please turns those
+into the changelog, version and tags. See [docs/releasing.md](docs/releasing.md).
+
 ## Layout
 
 ```
