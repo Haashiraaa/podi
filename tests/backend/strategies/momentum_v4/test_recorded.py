@@ -11,7 +11,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from backend.src import scanner
+from backend.src.strategies import momentum_v4
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures" / "candles"
 FILES = sorted(FIXTURES.glob("*.json"))
@@ -46,8 +46,8 @@ def same(a, b):
 def test_recorded_signals_do_not_change(path):
     data = json.loads(path.read_text())
     candles = data["candles"]
-    result = scanner.analyze(frame(candles["base"]), frame(candles["regime"]),
-                             frame(candles["sr"]), dict(scanner.CFG))
+    result = momentum_v4.analyze(frame(candles["base"]), frame(candles["regime"]),
+                             frame(candles["sr"]), dict(momentum_v4.DEFAULTS))
     expected = data["expected"]
     assert same(result["events"], expected["events"]), "signals changed"
     assert same(result, expected), "end state changed"

@@ -18,6 +18,7 @@ dependencies = [
 dev = [
     "ruff==0.17.1",
     "pyright==1.1.414",
+    "pandas-stubs==3.1.2.261202",  # pandas types for pyright
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",       # `pytest -n auto`: runs the tests on every CPU core
