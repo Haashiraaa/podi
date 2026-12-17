@@ -1,0 +1,32 @@
+# Secrets: never commit these
+.env
+*.env
+!.env.example
+
+# Scanner state and logs
+sent_signals.json
+*.tmp
+*.log
+
+# Local databases
+*.db
+*.sqlite3
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
