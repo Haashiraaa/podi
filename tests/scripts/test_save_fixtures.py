@@ -1,0 +1,27 @@
+"""scripts/save_fixtures.py, with Binance replaced by generated candles."""
+
+import json
+
+from backend.src import scanner
+from scripts import save_fixtures
+
+
+def test_record_and_write_round_trip(tmp_path, monkeypatch, candles):
+    frames = {"30m": candles("30m", 300, seed=1, drift=0.0006),
+              "1h": candles("1h", 300, seed=11, drift=0.0012),
+              "4h": candles("4h", 200, seed=21, drift=0.0048)}
+    monkeypatch.setattr(scanner, "fetch_klines", lambda api, sym, tf, limit: frames[tf].copy())
+    monkeypatch.setattr(scanner, "Api", lambda: None)
+
+    assert save_fixtures.main(["--symbols", "TESTUSDT", "--out", str(tmp_path)]) == 0
+
+    data = json.loads((tmp_path / "TESTUSDT.json").read_text())
+    assert data["timeframes"] == {"base": "30m", "regime": "4h", "sr": "1h"}
+    assert len(data["candles"]["base"]) == 300
+    assert data["candles"]["base"][0][0] == int(frames["30m"]["ot"].iloc[0])
+    assert data["expected"]["n"] == 300
+    assert isinstance(data["expected"]["events"], list)
+
+
+def test_plain_turns_nan_into_none():
+    assert save_fixtures.plain({"a": float("nan"), "b": [1.5]}) == {"a": None, "b": [1.5]}

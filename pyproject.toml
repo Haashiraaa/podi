@@ -46,7 +46,7 @@ ignore = ["B008", "E501"]
 known-first-party = ["backend"]
 
 [tool.pyright]
-include = ["backend", "tests"]
+include = ["backend", "scripts", "tests"]
 exclude = ["backend/src/scanner.py", "**/__pycache__"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"

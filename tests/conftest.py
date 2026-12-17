@@ -1,4 +1,4 @@
-"""Shared test data. Tests are laid out like the backend's plug-ins:
+"""Shared test data for every test folder. Backend tests are laid out like the plug-ins:
 
     tests/backend/strategies/<strategy>/   tests/backend/sources/<source>/
     tests/backend/filters/                 tests/backend/enrichers/
