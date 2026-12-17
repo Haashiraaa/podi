@@ -65,5 +65,5 @@ tests/
 ```
 
 Backend tests mirror the plug-in folders: a test for `backend/src/notifiers/discord.py` goes in
-`tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/backend/conftest.py`.
+`tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/conftest.py`. Scripts in `scripts/` are tested in `tests/scripts/`.
 Frontend tests will go in `tests/frontend/`.
