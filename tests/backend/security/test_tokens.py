@@ -27,7 +27,7 @@ def test_expired_and_forged_tokens_are_refused() -> None:
 
 
 def test_a_short_secret_is_refused() -> None:
-    with pytest.raises(ConfigError, match="openssl rand"):
+    with pytest.raises(ConfigError, match="scripts.setup_jwt"):
         Settings(jwt_secret="short").require_jwt_secret()
 
 

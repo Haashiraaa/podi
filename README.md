@@ -62,7 +62,8 @@ With Docker, `docker compose up -d` starts the same Postgres instead (see `compo
 python -m backend.src.main --reload   # http://127.0.0.1:8000/docs lists every route
 ```
 
-It needs `JWT_SECRET` in `.env` (make one with `openssl rand -hex 32`). Accounts live under
+It needs `JWT_SECRET` in `.env`: `python -m scripts.setup_jwt` writes one (from `openssl rand`)
+at the top of `.env`, and `--rotate` replaces it, which signs everyone out. Accounts live under
 `/api/auth`: `register`, `login`, `logout` and `me`. The web app signs in with an HttpOnly
 cookie and sends `X-Podi-Client: web` on every request; scripts send
 `Authorization: Bearer <token>` instead.

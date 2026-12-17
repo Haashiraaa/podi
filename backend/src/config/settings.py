@@ -38,8 +38,8 @@ class Settings(BaseSettings):
     def require_jwt_secret(self) -> str:
         if len(self.jwt_secret) < MIN_SECRET_LENGTH:
             raise ConfigError(
-                f"JWT_SECRET must be at least {MIN_SECRET_LENGTH} characters. Make one with\n"
-                "  openssl rand -hex 32\nand add it to .env as JWT_SECRET=..."
+                f"JWT_SECRET must be at least {MIN_SECRET_LENGTH} characters. Write one into .env with\n"
+                "  python -m scripts.setup_jwt"
             )
         return self.jwt_secret
 
