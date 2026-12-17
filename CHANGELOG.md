@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.2.0](https://github.com/Haashiraaa/podi/compare/podi-v0.1.5...podi-v0.2.0) (2026-12-17)
+
+
+### Features
+
+* **db:** add Postgres models, Alembic migrations and move the scanner CLI to scripts/ ([#15](https://github.com/Haashiraaa/podi/issues/15)) ([8c604ce](https://github.com/Haashiraaa/podi/commit/8c604ced764405e6364db21f62ffdbe09244bf98))
+
 ## [0.1.5](https://github.com/Haashiraaa/podi/compare/podi-v0.1.4...podi-v0.1.5) (2026-12-17)
 
 
