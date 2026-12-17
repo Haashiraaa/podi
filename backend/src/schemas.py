@@ -1,0 +1,230 @@
+"""Shared models for the backend: enums, settings (pydantic) and internal state (dataclasses).
+
+Models made for the HTTP API live in backend/src/api/schemas.py instead.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from enum import IntEnum, StrEnum
+from typing import Any, Literal, TypedDict
+
+from numpy.typing import NDArray
+from pydantic import BaseModel, ConfigDict, Field
+
+
+# --------------------------------------------------------------------------------------
+# Enums
+# --------------------------------------------------------------------------------------
+class Regime(IntEnum):
+    """Market regime. The numbers match the Pine script."""
+
+    DOWN = -1
+    RANGE = 0
+    UP = 1
+    TRANSITION = 2
+
+
+class Side(IntEnum):
+    LONG = 1
+    SHORT = -1
+
+
+class SignalKind(StrEnum):
+    TREND = "trend"
+    RANGE = "range"
+
+
+class EntryMode(StrEnum):
+    PULLBACK = "Pullback"
+    CLOSE_BEYOND_EMA = "Close beyond EMA"
+    BOTH = "Both"
+
+
+class RegimeSource(StrEnum):
+    HTF = "htf"        # the higher timeframe (4H) regime
+    CHART = "chart"    # the base timeframe's own regime
+    BOTH = "both"      # both must agree, else TRANSITION
+
+
+Timeframe = Literal["15m", "30m", "1h", "4h"]
+
+# --------------------------------------------------------------------------------------
+# Type aliases
+# --------------------------------------------------------------------------------------
+Array = NDArray[Any]
+"""A numpy array of per-bar values."""
+
+SettingsDict = dict[str, Any]
+"""Settings as a plain dict keyed by the Pine input names (MomentumV4Settings().model_dump())."""
+
+Levels = tuple[Array, Array, Array, Array]
+"""Swing highs, their confirm times, swing lows, their confirm times."""
+
+
+class Indicators(TypedDict):
+    """Per-bar indicator series for one timeframe."""
+
+    o: Array
+    h: Array
+    l: Array  # noqa: E741  (low; the short key matches the other price keys)
+    c: Array
+    atr: Array
+    sma: Array
+    ema: Array
+    adx: Array
+    chop: Array
+    raw: Array
+
+
+class SignalEvent(TypedDict):
+    """One signal, as the strategy returns it."""
+
+    i: int
+    ot: int
+    dir: int
+    entry: float
+    sl: float
+    tp1: float
+    tp2: float
+    half: bool
+    kind: str
+    eff: int
+    h_reg: int
+    h1_reg: int
+    width: float
+    dist_r: float
+    dist_s: float
+
+
+class MomentumResult(TypedDict):
+    """Every signal in the window, plus the state on the last bar."""
+
+    events: list[SignalEvent]
+    n: int
+    eff_reg: int
+    chart_reg: int
+    htf_reg: int
+    h1_reg: int
+    adx: float
+    chop: float
+    squeeze_lock: bool
+    dist_r: float
+    dist_s: float
+    trade_dir: int
+    trade_dist: float
+    in_zone: bool
+
+
+# --------------------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------------------
+class MomentumV4Settings(BaseModel):
+    """Momentum v4 settings with their defaults. The names follow the Pine inputs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # trend and entry
+    sma_len: int = Field(default=50, ge=2)
+    ema_len: int = Field(default=9, ge=2)
+    slope_bars: int = Field(default=5, ge=1)
+    use_slope: bool = True
+    min_gap_atr: float = Field(default=0.5, ge=0, description="min gap from price to the SMA, in ATR")
+    entry_mode: EntryMode = EntryMode.PULLBACK
+    max_stretch: float = Field(default=3.0, gt=0, description="max distance from the EMA, in ATR")
+    cooldown_bars: int = Field(default=3, ge=0)
+    allow_overlap: bool = True
+    zone_atr: float = Field(default=0.5, ge=0, description="a signal stays takeable within this many ATR")
+    atr_len: int = Field(default=14, ge=1)
+    sl_mult: float = Field(default=1.5, gt=0, description="stop loss distance, in ATR")
+    tp1_r: float = Field(default=1.0, gt=0)
+    tp2_r: float = Field(default=2.0, gt=0)
+    # regime
+    use_regime: bool = True
+    regime_source: RegimeSource = RegimeSource.HTF
+    regime_tf: Timeframe = "4h"
+    require_1h: bool = Field(default=True, description="trend signals also need the 1H regime to agree")
+    reg_adx_len: int = Field(default=14, ge=1)
+    reg_adx_smooth: int = Field(default=1, ge=1)
+    adx_trend: float = 25.0
+    adx_range: float = 20.0
+    chop_len: int = Field(default=14, ge=2)
+    chop_high: float = 61.0
+    reg_slope: int = Field(default=8, ge=1)
+    flat_slope_atr: float = 0.3
+    tangle_bars: int = Field(default=20, ge=1)
+    tangle_cross: int = Field(default=4, ge=1)
+    confirm_bars: int = Field(default=2, ge=1)
+    trans_half_size: bool = Field(default=False, description="also signal in TRANSITION, at half size")
+    # squeeze
+    use_squeeze: bool = True
+    bb_len: int = Field(default=20, ge=2)
+    bb_mult: float = Field(default=2.0, gt=0)
+    sq_lookback: int = Field(default=100, ge=1)
+    sq_ratio: float = Field(default=0.7, gt=0)
+    # support / resistance (swing points on the 1H chart)
+    sr_tf: Timeframe = "1h"
+    sr_left: int = Field(default=5, ge=1)
+    sr_right: int = Field(default=5, ge=1)
+    sr_skip: bool = Field(default=False, description="skip trend signals when the next level is too close")
+    sr_min_dist: float = Field(default=1.0, ge=0)
+    # range signals (buy near support, sell near resistance, only in a RANGE regime)
+    range_mode: bool = True
+    range_near: float = Field(default=0.5, ge=0, description="entry within this many ATR of the level")
+    range_min_width: float = Field(default=3.0, gt=0, description="support to resistance distance, in ATR")
+    range_sl_buffer: float = Field(default=0.5, ge=0, description="stop this many ATR beyond the level")
+
+
+# --------------------------------------------------------------------------------------
+# Strategy state (internal, per scan)
+# --------------------------------------------------------------------------------------
+@dataclass
+class MomentumSeries:
+    """Per-bar values for the base timeframe, computed once before the bar loop."""
+
+    o: Array
+    h: Array
+    lo: Array
+    c: Array
+    atr: Array
+    adx: Array
+    chop: Array
+    ot: Array
+    ct: Array
+    chart_reg: Array
+    h_reg: Array
+    h1_reg: Array
+    eff: Array
+    sq_lock: Array
+    bull: Array
+    bear: Array
+    buy_trig: Array
+    sell_trig: Array
+    not_stretched: Array
+
+
+@dataclass
+class TradeState:
+    """The last signal's levels and the cooldown counters, carried from bar to bar."""
+
+    direction: int = 0
+    entry: float = math.nan
+    sl: float = math.nan
+    tp1: float = math.nan
+    tp2: float = math.nan
+    last_end: int = -1000
+    last_sig: int = -1000
+
+
+@dataclass
+class BarContext:
+    """What one bar needs to decide on a signal."""
+
+    i: int
+    e: int  # effective regime
+    r1: float | None
+    s1: float | None
+    dist_r: float
+    dist_s: float
+    width: float
+    half: bool

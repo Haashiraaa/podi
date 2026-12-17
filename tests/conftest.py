@@ -7,6 +7,9 @@
 Until the refactor lands they exercise the reference scanner (backend/src/scanner.py);
 each test moves to the matching module in backend/src as that module is built.
 """
+from __future__ import annotations
+
+from collections.abc import Callable
 
 import numpy as np
 import pandas as pd
@@ -15,7 +18,7 @@ import pytest
 MS = {"30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000}
 
 
-def make_candles(interval, n, seed, drift):
+def make_candles(interval: str, n: int, seed: int, drift: float) -> pd.DataFrame:
     """A seeded random walk with a trend, in the same columns the Binance source returns."""
     rng = np.random.default_rng(seed)
     step = MS[interval]
@@ -32,15 +35,15 @@ def make_candles(interval, n, seed, drift):
 
 
 @pytest.fixture
-def candles():
+def candles() -> Callable[..., pd.DataFrame]:
     """Factory: candles(interval, n, seed=0, drift=0.0)."""
-    def build(interval, n, seed=0, drift=0.0):
+    def build(interval: str, n: int, seed: int = 0, drift: float = 0.0) -> pd.DataFrame:
         return make_candles(interval, n, seed, drift)
     return build
 
 
 @pytest.fixture(params=[(1, 0.0006), (2, -0.0006), (3, 0.0)], ids=["up", "down", "flat"])
-def frames(request):
+def frames(request: pytest.FixtureRequest) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     """30m, 4h and 1h candles for one market, ending together. Returns (df30, df4h, df1h)."""
     seed, drift = request.param
     df30 = make_candles("30m", 300, seed, drift)

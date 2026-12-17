@@ -1,12 +1,20 @@
 """scripts/save_fixtures.py, with Binance replaced by generated candles."""
+from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from pathlib import Path
+
+import pandas as pd
+import pytest
 
 from backend.src import scanner
 from scripts import save_fixtures
 
 
-def test_record_and_write_round_trip(tmp_path, monkeypatch, candles):
+def test_record_and_write_round_trip(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, candles: Callable[..., pd.DataFrame]
+) -> None:
     frames = {"30m": candles("30m", 300, seed=1, drift=0.0006),
               "1h": candles("1h", 300, seed=11, drift=0.0012),
               "4h": candles("4h", 200, seed=21, drift=0.0048)}
@@ -23,5 +31,5 @@ def test_record_and_write_round_trip(tmp_path, monkeypatch, candles):
     assert isinstance(data["expected"]["events"], list)
 
 
-def test_plain_turns_nan_into_none():
+def test_plain_turns_nan_into_none() -> None:
     assert save_fixtures.plain({"a": float("nan"), "b": [1.5]}) == {"a": None, "b": [1.5]}

@@ -1,23 +1,26 @@
 """Momentum v4 strategy: signals and state from candles."""
+from __future__ import annotations
 
 import math
 
-from backend.src import scanner
+import pandas as pd
+
+from backend.src.strategies import momentum_v4
 
 
-def test_analyze_runs_and_reports_state(frames):
+def test_analyze_runs_and_reports_state(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
-    res = scanner.analyze(df30, df4h, df1h, dict(scanner.CFG))
+    res = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))
     assert res["n"] == len(df30)
     for key in ("eff_reg", "chart_reg", "htf_reg", "h1_reg"):
-        assert res[key] in scanner.REG_NAME
+        assert res[key] in momentum_v4.REG_NAME
     assert isinstance(res["squeeze_lock"], bool)
 
 
-def test_signal_levels_follow_risk_rules(frames):
+def test_signal_levels_follow_risk_rules(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
-    cfg = dict(scanner.CFG)
-    res = scanner.analyze(df30, df4h, df1h, cfg)
+    cfg = dict(momentum_v4.DEFAULTS)
+    res = momentum_v4.analyze(df30, df4h, df1h, cfg)
     assert res["events"], "the generated candles should produce at least one signal"
     for ev in res["events"]:
         risk = abs(ev["entry"] - ev["sl"])
@@ -29,8 +32,8 @@ def test_signal_levels_follow_risk_rules(frames):
         assert ev["kind"] in ("trend", "range")
 
 
-def test_analyze_is_deterministic(frames):
+def test_analyze_is_deterministic(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
-    a = scanner.analyze(df30, df4h, df1h, dict(scanner.CFG))
-    b = scanner.analyze(df30, df4h, df1h, dict(scanner.CFG))
+    a = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))
+    b = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))
     assert a["events"] == b["events"]

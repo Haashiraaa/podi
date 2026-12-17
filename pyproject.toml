@@ -12,12 +12,14 @@ dependencies = [
     "requests>=2.31",
     "numpy>=1.26",
     "pandas>=2.0",
+    "pydantic>=2.7",
 ]
 
 [project.optional-dependencies]
 dev = [
     "ruff==0.17.1",
     "pyright==1.1.414",
+    "pandas-stubs==3.1.2.261202",  # pandas types for pyright
     "pytest==9.1.1",
     "pytest-cov==7.1.0",
     "pytest-xdist==3.8.0",       # `pytest -n auto`: runs the tests on every CPU core
@@ -39,11 +41,25 @@ target-version = "py311"
 extend-exclude = ["backend/src/scanner.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915", "ANN", "FA"]
 ignore = ["B008", "E501"]
+# every function has type annotations (ANN); scanner.py is excluded above until it is replaced
+
+# Keep functions compact: split long logic into small named helpers.
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-branches = 8
+max-statements = 25
 
 [tool.ruff.lint.isort]
 known-first-party = ["backend"]
+# every module starts with this import (I002); __init__ files are exempt below
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/__init__.py" = ["I002"]
 
 [tool.pyright]
 include = ["backend", "scripts", "tests"]
