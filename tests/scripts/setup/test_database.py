@@ -1,4 +1,4 @@
-"""scripts/setup_db.py against a real Postgres, on throwaway databases."""
+"""scripts/setup/database.py against a real Postgres, on throwaway databases."""
 
 from __future__ import annotations
 
@@ -11,7 +11,8 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import URL, make_url
 
 from backend.src.config import Settings
-from scripts import setup_db
+from scripts.setup import database as setup_db
+from scripts.setup import env_file
 
 
 @pytest.fixture(autouse=True)
@@ -127,5 +128,5 @@ def test_password_falls_back_without_openssl(monkeypatch: pytest.MonkeyPatch) ->
     def missing(*args: object, **kwargs: object) -> None:
         raise FileNotFoundError("openssl")
 
-    monkeypatch.setattr(setup_db.subprocess, "run", missing)
+    monkeypatch.setattr(env_file.subprocess, "run", missing)
     assert len(setup_db.new_password()) == 48

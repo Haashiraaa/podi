@@ -39,7 +39,7 @@ class Settings(BaseSettings):
         if len(self.jwt_secret) < MIN_SECRET_LENGTH:
             raise ConfigError(
                 f"JWT_SECRET must be at least {MIN_SECRET_LENGTH} characters. Write one into .env with\n"
-                "  python -m scripts.setup_jwt"
+                "  python -m scripts.setup.jwt_secret"
             )
         return self.jwt_secret
 

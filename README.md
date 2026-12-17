@@ -41,9 +41,9 @@ Install Postgres on your machine (Arch: `yay -S postgresql`, then
 then:
 
 ```bash
-python -m scripts.setup_db --sudo --migrate   # first time: URLs into .env, user, databases, tables
-python -m scripts.setup_db --reset --test     # fresh test database
-python -m scripts.setup_db --drop --main      # asks you to type the name first
+python -m scripts.setup.database --sudo --migrate   # first time: URLs into .env, user, databases, tables
+python -m scripts.setup.database --reset --test     # fresh test database
+python -m scripts.setup.database --drop --main      # asks you to type the name first
 alembic revision --autogenerate -m "what changed"   # after editing tables.py
 ```
 
@@ -52,7 +52,7 @@ When `DATABASE_URL` or `TEST_DATABASE_URL` is missing, the script writes it at t
 both users through `sudo -u postgres psql`.
 `--main` or `--test` picks one database (both when neither is given); `--drop` drops,
 `--reset` drops and creates, and with no action flag it creates. Without sudo, `--admin-url`
-connects as an admin instead. See `python -m scripts.setup_db --help`.
+connects as an admin instead. See `python -m scripts.setup.database --help`.
 
 With Docker, `docker compose up -d` starts the same Postgres instead (see `compose.yaml`).
 
@@ -62,7 +62,7 @@ With Docker, `docker compose up -d` starts the same Postgres instead (see `compo
 python -m backend.src.main --reload   # http://127.0.0.1:8000/docs lists every route
 ```
 
-It needs `JWT_SECRET` in `.env`: `python -m scripts.setup_jwt` writes one (from `openssl rand`)
+It needs `JWT_SECRET` in `.env`: `python -m scripts.setup.jwt_secret` writes one (from `openssl rand`)
 at the top of `.env`, and `--rotate` replaces it, which signs everyone out. Accounts live under
 `/api/auth`: `register`, `login`, `logout` and `me`. `/api/setups` lists, creates, edits
 (`PATCH`) and deletes your own scan setups, `/api/setups/{id}/signals` lists what one found, and
@@ -70,6 +70,9 @@ at the top of `.env`, and `--rotate` replaces it, which signs everyone out. Acco
 through the API; they will get their own encrypted place (notifier channels). The web app signs in with an HttpOnly
 cookie and sends `X-Podi-Client: web` on every request; scripts send
 `Authorization: Bearer <token>` instead.
+
+With the API running, `python -m scripts.test.api` checks it end to end (health, sign-up,
+setups, plug-ins, log out). Add `--email` and `--password` to use your own account.
 
 ## Tests
 
@@ -106,6 +109,10 @@ backend/
     main.py      the FastAPI app
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>
+scripts/
+  scanner.py, add_setup.py, save_fixtures.py
+  setup/         sets things up: database.py (databases, URLs in .env), jwt_secret.py
+  test/          checks a running podi: api.py
 tests/
   backend/       offline tests, laid out like the plug-ins
     engine/
@@ -118,5 +125,6 @@ tests/
 ```
 
 Backend tests mirror the plug-in folders: a test for `backend/src/notifiers/discord.py` goes in
-`tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/conftest.py`. Scripts in `scripts/` are tested in `tests/scripts/`.
+`tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/conftest.py`. Scripts in `scripts/` are tested in `tests/scripts/`, in the same folders
+(`scripts/setup/database.py` in `tests/scripts/setup/`).
 Frontend tests will go in `tests/frontend/`.
