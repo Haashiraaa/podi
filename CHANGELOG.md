@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.1.5](https://github.com/Haashiraaa/podi/compare/podi-v0.1.4...podi-v0.1.5) (2026-12-17)
+
+
+### Refactoring
+
+* replace scanner.py with a small CLI on a scan engine ([#13](https://github.com/Haashiraaa/podi/issues/13)) ([8f6cc06](https://github.com/Haashiraaa/podi/commit/8f6cc065447face624e9ec5d6446352a7c7a7852))
+
 ## [0.1.4](https://github.com/Haashiraaa/podi/compare/podi-v0.1.3...podi-v0.1.4) (2026-12-17)
 
 
