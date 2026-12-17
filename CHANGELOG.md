@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.4.0](https://github.com/Haashiraaa/podi/compare/podi-v0.3.0...podi-v0.4.0) (2026-12-17)
+
+
+### Features
+
+* **scripts:** separate users and openssl passwords for the main and test databases ([#19](https://github.com/Haashiraaa/podi/issues/19)) ([ee0116b](https://github.com/Haashiraaa/podi/commit/ee0116b7b7e570fe21f286b64c5c2533b5c1ae17))
+
 ## [0.3.0](https://github.com/Haashiraaa/podi/compare/podi-v0.2.0...podi-v0.3.0) (2026-12-17)
 
 
