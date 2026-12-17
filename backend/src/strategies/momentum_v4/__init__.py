@@ -5,7 +5,8 @@ SMA 50 trend with EMA 9 pullback entries, a market regime filter (ADX, Choppines
 block, and ATR based stop loss, TP1 and TP2.
 """
 
+from backend.src.strategies.momentum_v4.plugin import MomentumV4
 from backend.src.strategies.momentum_v4.settings import DEFAULTS
 from backend.src.strategies.momentum_v4.strategy import REG_NAME, analyze
 
-__all__ = ["DEFAULTS", "REG_NAME", "analyze"]
+__all__ = ["DEFAULTS", "REG_NAME", "MomentumV4", "analyze"]
