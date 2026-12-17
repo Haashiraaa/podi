@@ -41,6 +41,11 @@ class EntryMode(StrEnum):
     BOTH = "Both"
 
 
+class MarketType(StrEnum):
+    FUTURES = "futures"
+    SPOT = "spot"
+
+
 class RegimeSource(StrEnum):
     HTF = "htf"        # the higher timeframe (4H) regime
     CHART = "chart"    # the base timeframe's own regime
@@ -114,6 +119,59 @@ class MomentumResult(TypedDict):
     trade_dir: int
     trade_dist: float
     in_zone: bool
+
+
+# --------------------------------------------------------------------------------------
+# What flows between plug-ins
+# --------------------------------------------------------------------------------------
+class NoSettings(BaseModel):
+    """Settings model for a plug-in that has none."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+@dataclass(frozen=True)
+class TimeframeNeed:
+    """Candles a strategy needs: which timeframe and how many closed bars."""
+
+    timeframe: Timeframe
+    bars: int
+
+
+@dataclass(frozen=True)
+class Market:
+    """One tradable market as a data source lists it, with what coin filters look at."""
+
+    symbol: str
+    quote_volume: float  # 24h volume in the quote currency
+    range_pct: float  # 24h high-low as a percent of the last price
+    age_days: float  # days since listing
+    tick_size: str = "0.0001"
+
+
+class Signal(BaseModel):
+    """A trade signal in the shared format every strategy returns and every notifier accepts."""
+
+    symbol: str
+    timeframe: Timeframe
+    side: Side
+    kind: SignalKind
+    half_size: bool = False
+    entry: float
+    sl: float
+    tp1: float
+    tp2: float
+    candle_open_time: int  # ms since the epoch, of the candle that gave the signal
+    context: dict[str, Any] = Field(default_factory=dict)  # strategy-specific facts
+    extras: dict[str, Any] = Field(default_factory=dict)  # added by enrichers
+
+
+@dataclass
+class StrategyResult:
+    """Every signal a strategy found in the window, plus its state on the last bar."""
+
+    signals: list[Signal]
+    state: dict[str, Any]
 
 
 # --------------------------------------------------------------------------------------
