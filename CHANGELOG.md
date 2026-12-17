@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.5.0](https://github.com/Haashiraaa/podi/compare/podi-v0.4.0...podi-v0.5.0) (2026-12-17)
+
+
+### Features
+
+* scheduler worker with database-backed sent signals; tests always use the test database ([#21](https://github.com/Haashiraaa/podi/issues/21)) ([37239f0](https://github.com/Haashiraaa/podi/commit/37239f0b7e2b29b8eea9038d2cde7170ead2d9ed))
+
 ## [0.4.0](https://github.com/Haashiraaa/podi/compare/podi-v0.3.0...podi-v0.4.0) (2026-12-17)
 
 
