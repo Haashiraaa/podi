@@ -5,11 +5,13 @@ from __future__ import annotations
 import sys
 from importlib import metadata
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from backend.src.api.routes import auth, channels, plugins, setups
 from backend.src.config import get_settings
+from backend.src.exceptions.errors import RequestRateLimited
 
 
 def version() -> str:
@@ -32,7 +34,13 @@ def create_app() -> FastAPI:
     for router in (auth.router, setups.router, channels.router, plugins.router):
         app.include_router(router, prefix="/api")
     app.add_api_route("/api/health", health, methods=["GET"])
+    app.add_exception_handler(RequestRateLimited, too_many)  # type: ignore[arg-type]
     return app
+
+
+def too_many(request: Request, exc: RequestRateLimited) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status.HTTP_429_TOO_MANY_REQUESTS,
+                        headers={"Retry-After": str(exc.retry_after)})
 
 
 def health() -> dict[str, str]:

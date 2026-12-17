@@ -375,3 +375,12 @@ class AccessClaims:
 
     user_id: int
     issued_at: int
+
+
+@dataclass(frozen=True, slots=True)
+class Rule:
+    """A rate limit: at most `limit` events in `bucket` within `window` seconds."""
+
+    bucket: str
+    limit: int
+    window: int

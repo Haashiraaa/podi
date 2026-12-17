@@ -69,3 +69,21 @@ class NotifierError(PodiError, RuntimeError):
 
 class NotifierNotConfigured(NotifierError):
     """A channel is missing what it needs to send, such as a bot token."""
+
+
+# --------------------------------------------------------------------------------------
+# API
+# --------------------------------------------------------------------------------------
+class RequestRateLimited(PodiError):
+    """A caller made too many attempts (the API answers 429 with Retry-After)."""
+
+    def __init__(self, retry_after: int) -> None:
+        self.retry_after = retry_after
+        super().__init__(f"Too many attempts. Try again in {wait_text(retry_after)}.")
+
+
+def wait_text(seconds: int) -> str:
+    if seconds < 60:
+        return f"{seconds} second{'s' if seconds != 1 else ''}"
+    minutes = (seconds + 59) // 60
+    return f"{minutes} minute{'s' if minutes != 1 else ''}"
