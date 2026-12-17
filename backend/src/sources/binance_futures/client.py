@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import threading
 import time
 from typing import Any
@@ -10,6 +9,7 @@ from typing import Any
 import requests
 
 from backend.src.exceptions.errors import LocationBlocked, RequestFailed
+from backend.src.logger import logger
 
 BASE_URL = "https://fapi.binance.com"
 RETRIES = 4
@@ -17,7 +17,6 @@ TIMEOUT_S = 15
 WEIGHT_SOFT_LIMIT = 2000  # the hard limit is 2400 per minute per IP
 WEIGHT_PAUSE_S = 15
 
-log = logging.getLogger(__name__)
 
 
 class BinanceClient:
@@ -68,7 +67,7 @@ class BinanceClient:
         """Handles one failed response and says what went wrong."""
         if r.status_code in (418, 429):
             wait = int(r.headers.get("Retry-After", 60))
-            log.warning("Rate limited (%s). Sleeping %ss", r.status_code, wait)
+            logger.warning(f"Rate limited ({r.status_code}). Sleeping {wait}s")
             self._hold(wait)
         elif r.status_code == 451:
             raise LocationBlocked(

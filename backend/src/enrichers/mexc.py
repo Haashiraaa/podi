@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import re
 import time
 from typing import Any
@@ -10,12 +9,12 @@ from typing import Any
 import requests
 
 from backend.src.enrichers.base import Enricher
+from backend.src.logger import logger
 from backend.src.schemas import MexcSettings, Signal
 
 MULTIPLIER = re.compile(r"^(1000000|100000|10000|1000|1M)")
 TIMEOUT_S = 15
 
-log = logging.getLogger(__name__)
 
 
 class MexcListing(Enricher):
@@ -53,7 +52,7 @@ def load_listing(url: str) -> set[str] | None:
     try:
         return symbols_in(requests.get(url, timeout=TIMEOUT_S).json()) or None
     except Exception as exc:  # any failure only means no MEXC line
-        log.warning("Could not load the MEXC list: %s", type(exc).__name__)
+        logger.warning(f"Could not load the MEXC list: {type(exc).__name__}")
         return None
 
 

@@ -31,5 +31,5 @@ htmlcov/
 .idea/
 .DS_Store
 
-# error log (backend/src/error_log.py)
+# error log (backend/src/logger.py)
 logs/

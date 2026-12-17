@@ -120,7 +120,7 @@ def no_network() -> list[str]:
 
 def test_failures_are_saved_and_never_stop_the_others(db: Session, built: Built, monkeypatch: pytest.MonkeyPatch) -> None:
     saved: list[str] = []
-    monkeypatch.setattr(scheduler_module, "record_error", lambda exc, context: saved.append(context))
+    monkeypatch.setattr(scheduler_module, "report_error", lambda message, exc, context: saved.append(context))
     unbuildable, failing, good = add(db, "unbuildable"), add(db, "failing"), add(db, "good")
 
     def build(config: ScanConfig) -> Scanner:

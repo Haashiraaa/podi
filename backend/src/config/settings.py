@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     jwt_expire_minutes: int = Field(default=7 * 24 * 60, ge=1)  # a login lasts a week
     encryption_key: str = ""  # Fernet keys, newest first: "new,old"; scripts/setup/encryption_key.py
     cookie_secure: bool = False  # True once the site is served over https
-    error_log_dir: str = "logs"  # errors with tracebacks, as JSON lines (backend/src/error_log.py)
+    error_log_dir: str = "logs"  # errors with tracebacks, as JSON lines (backend/src/logger.py)
     cors_origins: list[str] = ["http://localhost:5173"]  # where the web app is served from
 
     def require_database(self) -> str:

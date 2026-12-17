@@ -82,6 +82,15 @@ per hour. Past a limit the API answers 429 with `Retry-After`.
 With the API running, `python -m scripts.test.api` checks it end to end (health, sign-up,
 setups, plug-ins, log out). Add `--email` and `--password` to use your own account.
 
+## Logs and errors
+
+Every module logs through one shared logger, as in Kairon: `from backend.src.logger import logger`
+(haashi's `Logger`, f-string messages, `[LEVEL] message` on stderr). `report_error(message, exc,
+context)` also saves the error with its traceback to `logs/errors_log.jsonl` (set
+`ERROR_LOG_DIR` to move it): failed scans, setups that can't be built and unhandled API errors
+land there. Files podi writes itself (`.env`, sent signals, recorded candles) are written
+atomically with haashi's `FileHandler`, so a crash never leaves half a file.
+
 ## Tests
 
 ```bash
@@ -115,6 +124,7 @@ backend/
     api/         routes/ (auth, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
     security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet), ratelimit.py
     main.py      the FastAPI app
+    logger.py    the shared logger and the error log (haashi)
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>
 scripts/

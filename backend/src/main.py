@@ -11,8 +11,8 @@ from fastapi.responses import JSONResponse
 
 from backend.src.api.routes import auth, channels, plugins, setups
 from backend.src.config import get_settings
-from backend.src.error_log import record_error
 from backend.src.exceptions.errors import RequestRateLimited
+from backend.src.logger import report_error
 
 
 def version() -> str:
@@ -47,7 +47,7 @@ def too_many(request: Request, exc: RequestRateLimited) -> JSONResponse:
 
 def server_error(request: Request, exc: Exception) -> JSONResponse:
     """Any error no route handled: saved to the error log, answered as a plain 500."""
-    record_error(exc, f"{request.method} {request.url.path}")
+    report_error("unhandled API error", exc, f"{request.method} {request.url.path}")
     return JSONResponse({"detail": "Something went wrong on our side"}, status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
