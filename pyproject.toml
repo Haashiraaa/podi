@@ -12,6 +12,7 @@ dependencies = [
     "requests>=2.31",
     "numpy>=1.26",
     "pandas>=2.0",
+    "pydantic>=2.7",
 ]
 
 [project.optional-dependencies]
@@ -40,8 +41,16 @@ target-version = "py311"
 extend-exclude = ["backend/src/scanner.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915"]
 ignore = ["B008", "E501"]
+
+# Keep functions compact: split long logic into small named helpers.
+[tool.ruff.lint.mccabe]
+max-complexity = 8
+
+[tool.ruff.lint.pylint]
+max-branches = 8
+max-statements = 25
 
 [tool.ruff.lint.isort]
 known-first-party = ["backend"]

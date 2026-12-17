@@ -37,21 +37,16 @@ def ema_pine(x, n):
     return out
 
 
-def indicators(df, cfg):
-    """Series for one timeframe: ATR, SMA, EMA, ADX, Choppiness and the raw regime."""
-    o = df["open"].to_numpy(float)
-    h = df["high"].to_numpy(float)
-    lo = df["low"].to_numpy(float)
-    c = df["close"].to_numpy(float)
+def true_range(h, lo, c):
     prev_c = np.concatenate(([c[0]], c[:-1]))
     tr = np.maximum(h - lo, np.maximum(np.abs(h - prev_c), np.abs(lo - prev_c)))
     tr[0] = h[0] - lo[0]
-    atr = rma(tr, cfg["atr_len"])
-    sma = pd.Series(c).rolling(cfg["sma_len"]).mean().to_numpy()
-    ema = ema_pine(c, cfg["ema_len"])
+    return tr
 
+
+def adx_series(h, lo, tr, n, smooth):
+    """Wilder ADX over n bars, optionally smoothed with an SMA."""
     with np.errstate(divide="ignore", invalid="ignore"):
-        n = cfg["reg_adx_len"]
         up = np.concatenate(([0.0], np.diff(h)))
         dn = np.concatenate(([0.0], -np.diff(lo)))
         pdm = np.where((up > dn) & (up > 0), up, 0.0)
@@ -62,31 +57,56 @@ def indicators(df, cfg):
         s = pdi + mdi
         dx = np.abs(pdi - mdi) / np.where(s == 0, 1.0, s)
         adx = 100 * rma(dx, n)
-        if cfg["reg_adx_smooth"] > 1:
-            adx = pd.Series(adx).rolling(cfg["reg_adx_smooth"]).mean().to_numpy()
+    if smooth > 1:
+        adx = pd.Series(adx).rolling(smooth).mean().to_numpy()
+    return adx
 
-        cl = cfg["chop_len"]
-        trsum = pd.Series(tr).rolling(cl).sum().to_numpy()
-        hh = pd.Series(h).rolling(cl).max().to_numpy()
-        ll = pd.Series(lo).rolling(cl).min().to_numpy()
+
+def choppiness(h, lo, tr, n):
+    """Choppiness Index: near 100 when price goes nowhere, near 0 in a clean trend."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        trsum = pd.Series(tr).rolling(n).sum().to_numpy()
+        hh = pd.Series(h).rolling(n).max().to_numpy()
+        ll = pd.Series(lo).rolling(n).min().to_numpy()
         rng = hh - ll
-        chop = np.where(rng > 0, 100 * np.log10(trsum / rng) / np.log10(cl), 50.0)
+        return np.where(rng > 0, 100 * np.log10(trsum / rng) / np.log10(n), 50.0)
 
-        above = c > sma
-        above_prev = np.concatenate(([False], above[:-1]))
-        cross = (above != above_prev).astype(float)
-        tangled = pd.Series(cross).rolling(cfg["tangle_bars"]).sum().to_numpy() >= cfg["tangle_cross"]
 
+def tangled_with(c, sma, bars, crossings):
+    """True where price crossed the SMA at least `crossings` times in the last `bars` candles."""
+    above = c > sma
+    above_prev = np.concatenate(([False], above[:-1]))
+    cross = (above != above_prev).astype(float)
+    return pd.Series(cross).rolling(bars).sum().to_numpy() >= crossings
+
+
+def raw_regime(c, sma, atr, adx, chop, cfg):
+    """0 RANGE, 1 UP, -1 DOWN, 2 TRANSITION, before any confirmation. RANGE wins."""
+    with np.errstate(divide="ignore", invalid="ignore"):
+        tangled = tangled_with(c, sma, cfg["tangle_bars"], cfg["tangle_cross"])
         slope_delta = sma - shift(sma, cfg["reg_slope"])
         slope_up = slope_delta > cfg["flat_slope_atr"] * atr
         slope_dn = slope_delta < -cfg["flat_slope_atr"] * atr
         is_range = (adx < cfg["adx_range"]) | (chop > cfg["chop_high"]) | tangled
         is_up = (c > sma) & slope_up & (adx >= cfg["adx_trend"])
         is_dn = (c < sma) & slope_dn & (adx >= cfg["adx_trend"])
-        raw = np.where(is_range, 0, np.where(is_up, 1, np.where(is_dn, -1, 2)))
+    return np.where(is_range, 0, np.where(is_up, 1, np.where(is_dn, -1, 2)))
 
-    return {"o": o, "h": h, "l": lo, "c": c, "atr": atr, "sma": sma, "ema": ema,
-            "adx": adx, "chop": chop, "raw": raw}
+
+def indicators(df, cfg):
+    """Series for one timeframe: ATR, SMA, EMA, ADX, Choppiness and the raw regime."""
+    o = df["open"].to_numpy(float)
+    h = df["high"].to_numpy(float)
+    lo = df["low"].to_numpy(float)
+    c = df["close"].to_numpy(float)
+    tr = true_range(h, lo, c)
+    atr = rma(tr, cfg["atr_len"])
+    sma = pd.Series(c).rolling(cfg["sma_len"]).mean().to_numpy()
+    adx = adx_series(h, lo, tr, cfg["reg_adx_len"], cfg["reg_adx_smooth"])
+    chop = choppiness(h, lo, tr, cfg["chop_len"])
+    return {"o": o, "h": h, "l": lo, "c": c, "atr": atr, "sma": sma,
+            "ema": ema_pine(c, cfg["ema_len"]), "adx": adx, "chop": chop,
+            "raw": raw_regime(c, sma, atr, adx, chop, cfg)}
 
 
 def htf_regime_series(df30, dfh, cfg):
