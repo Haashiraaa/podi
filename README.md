@@ -22,14 +22,25 @@ cp .env.example .env             # then fill in your Telegram token and chat id
 The scanner reads its settings from environment variables (see `.env.example`).
 
 ```bash
-python backend/src/scanner.py --list-universe            # which coins pass the filters
-python backend/src/scanner.py --check SOLUSDT            # recent signals for one coin
-python backend/src/scanner.py --once --dry-run --top 50  # one scan, print instead of sending
-python backend/src/scanner.py                            # run forever, sends to Telegram
+python -m scripts.scanner --list-universe            # which coins pass the filters
+python -m scripts.scanner --check SOLUSDT            # recent signals for one coin
+python -m scripts.scanner --once --dry-run --top 50  # one scan, print instead of sending
+python -m scripts.scanner                            # run forever, sends to Telegram
 ```
 
 Binance refuses connections from some countries. If you see an HTTP 451 error, the scanner
 needs to run from a server in another country.
+
+## Database
+
+Postgres 16 with SQLAlchemy models (`backend/src/db/orm/tables.py`) and Alembic migrations
+(`alembic/versions/`). The scanner command does not need it yet.
+
+```bash
+docker compose up -d             # local Postgres, matching .env.example
+alembic upgrade head             # create or update the tables
+alembic revision --autogenerate -m "what changed"   # after editing tables.py
+```
 
 ## Tests
 
@@ -37,7 +48,8 @@ needs to run from a server in another country.
 pytest
 ```
 
-The tests run offline on generated candles; they need no internet or Binance access.
+The tests need no internet or Binance access. The database tests run when `TEST_DATABASE_URL`
+is set (CI always sets it) and are skipped otherwise.
 
 ## CI and releases
 
@@ -51,13 +63,14 @@ into the changelog, version and tags. See [docs/releasing.md](docs/releasing.md)
 ```
 backend/
   src/
-    scanner.py   command line (--list-universe, --check, --once, --dry-run)
     engine/      one scan pass: candles, sent-signal memory, delivery
     plugins.py   the base every plug-in builds on (registry by name, settings)
     strategies/  momentum_v4/          sources/   binance_futures/
     filters/     volume.py             enrichers/ mexc.py
     notifiers/   telegram.py, console.py
     exceptions/  errors.py: every custom error
+    config/      server settings (settings.py)
+    db/          orm/ (base.py, tables.py), session.py, queries.py
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>
 tests/

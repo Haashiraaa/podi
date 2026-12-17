@@ -57,13 +57,32 @@ jobs:
         run: bash .github/scripts/ci_changes.sh
 
   backend:
-    name: Backend (lint, types, tests)
+    name: Backend (lint, types, migrations, tests)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The tests run offline on generated candles: no database, no Binance, no secrets.
-    # When the database arrives (plan phase 3), add a postgres service here as Kairon does.
+    # No Binance and no secrets: candles are generated or recorded. Postgres runs as a service.
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: podi
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: podi
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U podi"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Throwaway values for the throwaway database above. Nothing here is a real secret.
+      DATABASE_URL: postgresql+psycopg://podi:ci_only_password@localhost:5432/podi
+      TEST_DATABASE_URL: postgresql+psycopg://podi:ci_only_password@localhost:5432/podi_test
 
     steps:
       - uses: actions/checkout@v4
@@ -85,8 +104,14 @@ jobs:
       - name: Types (pyright)
         run: pyright
 
+      - name: Migrations apply to an empty database
+        run: alembic upgrade head
+
+      - name: Migrations match the models (no forgotten migration)
+        run: alembic check
+
       - name: Tests
-        # -n auto: one worker per CPU core
+        # -n auto: one worker per CPU core, each with its own test database (podi_gw0_test, ...)
         run: pytest -q -n auto --cov=backend --cov-report=term:skip-covered
 
   commit-style:

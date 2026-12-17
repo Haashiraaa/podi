@@ -13,6 +13,10 @@ dependencies = [
     "numpy>=1.26",
     "pandas>=2.0",
     "pydantic>=2.7",
+    "pydantic-settings==2.16.4",  # settings from environment variables and .env
+    "sqlalchemy==2.1.5",
+    "alembic==1.20.0",
+    "psycopg[binary]==3.3.6",     # Postgres driver
 ]
 
 [project.optional-dependencies]
@@ -52,6 +56,7 @@ max-statements = 25
 
 [tool.ruff.lint.isort]
 known-first-party = ["backend"]
+known-third-party = ["alembic"]
 # every module starts with this import (I002); __init__ files are exempt below
 required-imports = ["from __future__ import annotations"]
 
@@ -59,7 +64,7 @@ required-imports = ["from __future__ import annotations"]
 "**/__init__.py" = ["I002"]
 
 [tool.pyright]
-include = ["backend", "scripts", "tests"]
+include = ["backend", "scripts", "tests", "alembic"]
 exclude = ["**/__pycache__"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"

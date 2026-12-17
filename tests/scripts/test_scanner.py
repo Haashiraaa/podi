@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from backend.src import scanner as cli
 from backend.src.engine import Scanner
+from scripts import scanner as cli
 from tests.backend.engine.fakes import RECORDED, config, plugins
 
 
