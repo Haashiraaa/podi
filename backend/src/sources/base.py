@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from abc import abstractmethod
 from typing import ClassVar
 
@@ -28,4 +29,17 @@ class DataSource(Plugin):
 
     @abstractmethod
     def fetch_candles(self, symbol: str, timeframe: Timeframe, limit: int) -> pd.DataFrame:
-        """The last `limit` closed candles: columns ot, open, high, low, close, ct."""
+        """The last `limit` candles, oldest first: columns ot, open, high, low, close, ct (ms).
+
+        The last one may still be forming; `drop_forming()` removes it where that matters.
+        """
+
+
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def drop_forming(df: pd.DataFrame, now: int | None = None) -> pd.DataFrame:
+    """Only the candles that have closed by `now` (default: this moment)."""
+    cutoff = now_ms() if now is None else now
+    return df[df["ct"] <= cutoff].reset_index(drop=True)

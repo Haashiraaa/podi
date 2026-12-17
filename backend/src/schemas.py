@@ -177,6 +177,27 @@ class StrategyResult:
 # --------------------------------------------------------------------------------------
 # Settings
 # --------------------------------------------------------------------------------------
+class BinanceFuturesSettings(BaseModel):
+    """Binance USDT-M perpetual futures."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    quote_asset: str = "USDT"
+    exclude: list[str] = Field(default_factory=list, description="symbols never listed, e.g. BTCDOMUSDT")
+    min_request_interval: float = Field(default=0.12, ge=0, description="seconds between requests")
+
+
+class VolumeFilterSettings(BaseModel):
+    """Which markets are active enough to scan."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    min_quote_volume: float = Field(default=10_000_000, ge=0, description="24h volume in the quote currency")
+    min_range_pct: float = Field(default=1.0, ge=0, description="24h high-low as a percent of price")
+    min_listing_days: float = Field(default=20, ge=0, description="newer listings lack history")
+    top_n: int = Field(default=400, ge=0, description="keep the biggest N by volume; 0 keeps all")
+
+
 class MomentumV4Settings(BaseModel):
     """Momentum v4 settings with their defaults. The names follow the Pine inputs."""
 

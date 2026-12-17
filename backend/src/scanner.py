@@ -32,19 +32,19 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import math
 import os
 import re
 import sys
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 
-import numpy as np
 import pandas as pd
 import requests
 
+from backend.src.filters.volume import VolumeFilter
+from backend.src.sources.base import drop_forming, now_ms
+from backend.src.sources.binance_futures import BinanceFutures
 from backend.src.strategies.momentum_v4 import DEFAULTS as MOMENTUM_V4_DEFAULTS
 from backend.src.strategies.momentum_v4 import REG_NAME, analyze
 
@@ -67,7 +67,6 @@ CFG = {
 }
 
 INTERVAL_MS = {"15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000}
-BASE_URL = "https://fapi.binance.com"
 MEXC_URL = "https://contract.mexc.com/api/v1/contract/detail"
 SCAN_DELAY_S = 6                                     # wait after the candle closes before scanning
 STATE_FILE = os.getenv("STATE_FILE", "sent_signals.json")
@@ -77,72 +76,14 @@ log = logging.getLogger("scanner")
 
 
 # --------------------------------------------------------------------------------------
-# Binance access with a simple request pacer
+# Binance access: backend/src/sources/binance_futures/
 # --------------------------------------------------------------------------------------
-class Api:
-    def __init__(self, min_interval=0.12):
-        self.min_interval = min_interval
-        self.lock = threading.Lock()
-        self.next_slot = 0.0
-        self.session = requests.Session()
-
-    def _pace(self):
-        with self.lock:
-            now = time.time()
-            slot = max(now, self.next_slot)
-            self.next_slot = slot + self.min_interval
-        delay = slot - now
-        if delay > 0:
-            time.sleep(delay)
-
-    def get(self, path, params=None, retries=4):
-        last_err = None
-        for attempt in range(retries):
-            self._pace()
-            try:
-                r = self.session.get(BASE_URL + path, params=params, timeout=15)
-            except requests.RequestException as e:
-                last_err = e
-                time.sleep(1.5 * (attempt + 1))
-                continue
-            used = int(r.headers.get("X-MBX-USED-WEIGHT-1M", 0) or 0)
-            if used > 2000:                          # limit is 2400 per minute per IP
-                with self.lock:
-                    self.next_slot = max(self.next_slot, time.time() + 15)
-            if r.status_code == 200:
-                return r.json()
-            if r.status_code in (418, 429):
-                wait = int(r.headers.get("Retry-After", 60))
-                log.warning("Rate limited (%s). Sleeping %ss", r.status_code, wait)
-                with self.lock:
-                    self.next_slot = max(self.next_slot, time.time() + wait)
-                continue
-            if r.status_code == 451:
-                raise RuntimeError("Binance refused this server's location (HTTP 451). "
-                                   "Use a VPS in a different country, for example in Europe.")
-            last_err = RuntimeError(f"{path} -> HTTP {r.status_code}: {r.text[:200]}")
-            time.sleep(1.5 * (attempt + 1))
-        raise RuntimeError(f"request failed: {last_err}")
-
-
-def now_ms():
-    return int(time.time() * 1000)
+def make_source(cfg):
+    return BinanceFutures({"exclude": cfg["exclude"]})
 
 
 def fetch_klines(api, symbol, interval, limit):
-    rows = api.get("/fapi/v1/klines", {"symbol": symbol, "interval": interval, "limit": limit})
-    df = pd.DataFrame(rows).iloc[:, :7].copy()
-    df.columns = ["ot", "open", "high", "low", "close", "volume", "ct"]
-    for col in ("open", "high", "low", "close"):
-        df[col] = df[col].astype(float)
-    df["ot"] = df["ot"].astype("int64")
-    df["ct"] = df["ct"].astype("int64")
-    return df.drop(columns=["volume"])
-
-
-def drop_forming(df):
-    """Remove the candle that has not closed yet."""
-    return df[df["ct"] <= now_ms()].reset_index(drop=True)
+    return api.fetch_candles(symbol, interval, limit)
 
 
 class HtfCache:
@@ -165,37 +106,18 @@ class HtfCache:
 # Coin selection and MEXC listing
 # --------------------------------------------------------------------------------------
 def fetch_market(api, cfg):
-    """All trading USDT perpetuals with 24h volume and activity. Returns (rows, tick sizes)."""
-    info = api.get("/fapi/v1/exchangeInfo")
-    ticks, ages = {}, {}
-    now = now_ms()
-    for s in info["symbols"]:
-        if s.get("contractType") != "PERPETUAL" or s.get("quoteAsset") != "USDT":
-            continue
-        if s.get("status") != "TRADING" or s["symbol"] in cfg["exclude"]:
-            continue
-        ticks[s["symbol"]] = next((f["tickSize"] for f in s["filters"] if f["filterType"] == "PRICE_FILTER"), "0.0001")
-        ages[s["symbol"]] = (now - int(s.get("onboardDate", 0) or 0)) / 86_400_000
-    rows = []
-    for t in api.get("/fapi/v1/ticker/24hr"):
-        sym = t["symbol"]
-        if sym not in ticks:
-            continue
-        last = float(t["lastPrice"])
-        rng = (float(t["highPrice"]) - float(t["lowPrice"])) / last * 100 if last else 0.0
-        rows.append({"symbol": sym, "volume": float(t["quoteVolume"]), "range_pct": rng, "age_days": ages[sym]})
-    return rows, ticks
+    """All trading USDT perpetuals with 24h volume and activity. Returns (markets, tick sizes)."""
+    markets = api.list_markets()
+    return markets, {m.symbol: m.tick_size for m in markets}
 
 
-def select_symbols(rows, cfg):
-    ok = [r for r in rows
-          if r["volume"] >= cfg["min_quote_volume"]
-          and r["range_pct"] >= cfg["min_range_pct"]
-          and r["age_days"] >= cfg["min_listing_days"]]
-    ok.sort(key=lambda r: -r["volume"])
-    if cfg["top_n"] > 0:
-        ok = ok[: cfg["top_n"]]
-    return [r["symbol"] for r in ok]
+def coin_filter(cfg):
+    keys = ("min_quote_volume", "min_range_pct", "min_listing_days", "top_n")
+    return VolumeFilter({k: cfg[k] for k in keys})
+
+
+def select_symbols(markets, cfg):
+    return coin_filter(cfg).select(markets)
 
 
 def load_universe(api, cfg):
@@ -377,12 +299,12 @@ def run_check(api, sym, ticks, cfg, mexc_listed, bars=150):
 
 def list_universe(api, cfg, mexc_listed):
     rows, ticks = fetch_market(api, cfg)
-    aged = [r for r in rows if r["age_days"] >= cfg["min_listing_days"]]
+    aged = [r for r in rows if r.age_days >= cfg["min_listing_days"]]
     print(f"USDT perpetuals trading on Binance futures: {len(rows)} ({len(aged)} listed at least {cfg['min_listing_days']} days)")
     print("Coins by 24h volume floor (activity filter off / on):")
     for floor in (1e6, 5e6, 10e6, 25e6, 50e6, 100e6):
-        a = sum(1 for r in aged if r["volume"] >= floor)
-        b = sum(1 for r in aged if r["volume"] >= floor and r["range_pct"] >= cfg["min_range_pct"])
+        a = sum(1 for r in aged if r.quote_volume >= floor)
+        b = sum(1 for r in aged if r.quote_volume >= floor and r.range_pct >= cfg["min_range_pct"])
         print(f"  at least {floor / 1e6:>5.0f}M USDT: {a:4d} / {b:4d}")
     chosen = select_symbols(rows, cfg)
     print(f"\nWith your settings (volume >= {cfg['min_quote_volume'] / 1e6:.0f}M, 24h range >= {cfg['min_range_pct']}%, "
@@ -417,7 +339,7 @@ def main():
     if needs_telegram and not (token and chat_id):
         sys.exit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or use --dry-run")
 
-    api = Api()
+    api = make_source(cfg)
     cache = HtfCache()
     state = load_state()
     mexc_listed = load_mexc() if cfg["mexc_tag"] else None
