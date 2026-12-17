@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.1.3](https://github.com/Haashiraaa/podi/compare/podi-v0.1.2...podi-v0.1.3) (2026-12-17)
+
+
+### Refactoring
+
+* **sources:** move Binance futures and the volume filter into plug-ins ([#9](https://github.com/Haashiraaa/podi/issues/9)) ([dcf48a4](https://github.com/Haashiraaa/podi/commit/dcf48a41fb8e8aafba162097d4a82fec36a8ecd0))
+
 ## [0.1.2](https://github.com/Haashiraaa/podi/compare/podi-v0.1.1...podi-v0.1.2) (2026-12-17)
 
 
