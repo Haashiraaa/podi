@@ -64,7 +64,10 @@ python -m backend.src.main --reload   # http://127.0.0.1:8000/docs lists every r
 
 It needs `JWT_SECRET` in `.env`: `python -m scripts.setup_jwt` writes one (from `openssl rand`)
 at the top of `.env`, and `--rotate` replaces it, which signs everyone out. Accounts live under
-`/api/auth`: `register`, `login`, `logout` and `me`. The web app signs in with an HttpOnly
+`/api/auth`: `register`, `login`, `logout` and `me`. `/api/setups` lists, creates, edits
+(`PATCH`) and deletes your own scan setups, `/api/setups/{id}/signals` lists what one found, and
+`/api/plugins` lists every plug-in with the settings it takes. Bot tokens can't go in a setup
+through the API; they will get their own encrypted place (notifier channels). The web app signs in with an HttpOnly
 cookie and sends `X-Podi-Client: web` on every request; scripts send
 `Authorization: Bearer <token>` instead.
 
@@ -98,7 +101,7 @@ backend/
     config/      server settings (settings.py)
     db/          orm/ (base.py, tables.py), session.py, queries.py
     workers/     scheduler.py: runs every enabled setup when its candle closes
-    api/         routes/ (auth.py), deps.py, session.py, schemas.py (API models)
+    api/         routes/ (auth, setups, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
     security/    passwords.py (argon2), tokens.py (JWT)
     main.py      the FastAPI app
     schemas.py   shared models, settings and enums

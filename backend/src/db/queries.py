@@ -95,3 +95,14 @@ def recent_signals(session: Session, setup_id: int, limit: int = 50) -> list[Sig
         .limit(limit)
     )
     return list(session.scalars(query))
+
+
+def user_setups(session: Session, user_id: int) -> list[ScanSetup]:
+    query = select(ScanSetup).where(ScanSetup.user_id == user_id).order_by(ScanSetup.id)
+    return list(session.scalars(query))
+
+
+def user_setup(session: Session, user_id: int, setup_id: int) -> ScanSetup | None:
+    """The setup, only if it belongs to that user."""
+    setup = session.get(ScanSetup, setup_id)
+    return setup if setup is not None and setup.user_id == user_id else None
