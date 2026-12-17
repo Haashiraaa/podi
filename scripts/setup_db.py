@@ -2,7 +2,7 @@
 
 The two databases come from DATABASE_URL (main) and TEST_DATABASE_URL (test), read from the
 environment or .env. When either is missing, the script writes it at the top of .env first
-(user podi, a random password, databases podi and podi_test on localhost:5432).
+(users podi and podi_test, each with its own password from `openssl rand`, on localhost:5432).
 Pick one database with --main or --test; with neither, both are used.
 
     python -m scripts.setup_db --sudo --migrate     # first time on Linux: user, databases, tables
@@ -34,13 +34,14 @@ from pathlib import Path
 from dotenv import dotenv_values
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import URL, make_url
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import OperationalError, ProgrammingError
 
 Ask = Callable[[str], str]
 
 ENV_FILE = Path(".env")
-URL_KEYS = {"DATABASE_URL": "podi", "TEST_DATABASE_URL": "podi_test"}  # variable -> database name
-DEFAULT_USER = "podi"
+# variable -> the database name, which is also its own user: each database has its own password
+URL_KEYS = {"DATABASE_URL": "podi", "TEST_DATABASE_URL": "podi_test"}
+PASSWORD_BYTES = 24  # 48 hex characters, safe in a URL without escaping
 
 
 @dataclass(frozen=True)
@@ -115,7 +116,18 @@ def create(conn: Connection, target: Target) -> None:
     print(f"{target.label}: created {target.name}")
 
 
+def worker_copies(conn: Connection, target: Target) -> list[str]:
+    """The per-worker databases `pytest -n auto` made from the test database (podi_gw0_test, ...)."""
+    if target.label != "test":
+        return []
+    pattern = target.name.removesuffix("_test").replace("_", "\\_") + "\\_gw%\\_test"
+    return list(conn.scalars(text("SELECT datname FROM pg_database WHERE datname LIKE :p"), {"p": pattern}))
+
+
 def drop(conn: Connection, target: Target) -> None:
+    for name in worker_copies(conn, target):
+        conn.execute(text(f"DROP DATABASE {quote(conn, name)} WITH (FORCE)"))
+        print(f"{target.label}: dropped {name}")
     if not exists(conn, target.name):
         print(f"{target.label}: {target.name} does not exist")
         return
@@ -157,12 +169,22 @@ def current_urls(env_file: Path) -> dict[str, str]:
     return {key: value for key, value in found.items() if value}
 
 
+def new_password() -> str:
+    """A random password from openssl (Python's own generator if openssl is not installed)."""
+    try:
+        out = subprocess.run(["openssl", "rand", "-hex", str(PASSWORD_BYTES)],
+                             capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError):
+        return secrets.token_hex(PASSWORD_BYTES)
+    return out.stdout.strip()
+
+
 def new_urls(known: dict[str, str]) -> dict[str, str]:
-    """URLs for the missing variables, sharing the user and password of a known one if any."""
-    base = make_url(next(iter(known.values()))) if known else URL.create(
-        "postgresql+psycopg", username=DEFAULT_USER, password=secrets.token_urlsafe(18),
-        host="localhost", port=5432)
-    return {key: base.set(database=name).render_as_string(hide_password=False)
+    """URLs for the missing variables: each its own user and password, on the known host if any."""
+    host = make_url(next(iter(known.values()))) if known else URL.create(
+        "postgresql+psycopg", host="localhost", port=5432)
+    return {key: host.set(username=name, password=new_password(), database=name)
+            .render_as_string(hide_password=False)
             for key, name in URL_KEYS.items() if key not in known}
 
 
@@ -179,16 +201,27 @@ def write_env_urls(env_file: Path) -> None:
     print(f"wrote {', '.join(missing)} to the top of {env_file}")
 
 
-def sudo_create_role(url: URL) -> None:
-    """Creates the app user as the postgres system user, or gives an existing one the URL's
-    password, so the URLs in .env always work. Linux only."""
-    name = (url.username or "").replace('"', '""')
-    literal = (url.username or "").replace("'", "''")
+def role_sql(url: URL) -> str:
+    """Creates the URL's user, or gives an existing one the URL's password, and hands it an
+    existing database of the URL's name, so the URLs in .env always work."""
+    user = (url.username or "").replace('"', '""')
+    user_text = (url.username or "").replace("'", "''")
+    db = (url.database or "").replace('"', '""')
+    db_text = (url.database or "").replace("'", "''")
     password = (url.password or "").replace("'", "''")
-    sql = (f"DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '{literal}') THEN "
-           f"ALTER ROLE \"{name}\" LOGIN CREATEDB PASSWORD '{password}'; ELSE "
-           f"CREATE ROLE \"{name}\" LOGIN CREATEDB PASSWORD '{password}'; END IF; END $$;")
-    subprocess.check_call(["sudo", "-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-c", sql])
+    return (
+        f"DO $$ BEGIN "
+        f"IF EXISTS (SELECT FROM pg_roles WHERE rolname = '{user_text}') THEN "
+        f"ALTER ROLE \"{user}\" LOGIN CREATEDB PASSWORD '{password}'; "
+        f"ELSE CREATE ROLE \"{user}\" LOGIN CREATEDB PASSWORD '{password}'; END IF; "
+        f"IF EXISTS (SELECT FROM pg_database WHERE datname = '{db_text}') THEN "
+        f"ALTER DATABASE \"{db}\" OWNER TO \"{user}\"; END IF; END $$;"
+    )
+
+
+def sudo_create_role(url: URL) -> None:
+    """Runs role_sql as the postgres system user. Linux only."""
+    subprocess.check_call(["sudo", "-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-c", role_sql(url)])
     print(f"user {url.username} is ready")
 
 
@@ -197,11 +230,13 @@ def main(argv: list[str] | None = None, ask: Ask = input, env_file: Path = ENV_F
     write_env_urls(env_file)
     targets = pick_targets(args, current_urls(env_file))
     if args.sudo:
-        sudo_create_role(targets[0].url)
+        for target in targets:
+            sudo_create_role(target.url)
     try:
         run(targets, args, ask)
-    except OperationalError as exc:
-        sys.exit(f"Could not connect: {exc.orig}\nFirst time? Run again with --sudo (Linux) or --admin-url.")
+    except (OperationalError, ProgrammingError) as exc:
+        sys.exit(f"Postgres said: {exc.orig}\nFirst time, or new users? Run again with --sudo (Linux) "
+                 "or --admin-url.")
     main_db = next((t for t in targets if t.label == "main"), None)
     return migrate(main_db) if args.migrate and not args.drop and main_db else 0
 

@@ -92,17 +92,21 @@ def test_missing_urls_are_written_to_the_top_of_env(tmp_path: Path, monkeypatch:
     main, test = make_url(lines[1].split("=", 1)[1]), make_url(lines[2].split("=", 1)[1])
     assert lines[0].startswith("# Postgres") and lines[-1] == "TELEGRAM_CHAT_ID=1"
     assert (main.database, test.database) == ("podi", "podi_test")
-    assert main.password == test.password and len(main.password or "") > 20
+    assert (main.username, test.username) == ("podi", "podi_test")
+    assert main.password != test.password
+    assert all(len(u.password or "") == 48 and int(u.password or "", 16) for u in (main, test))
     assert "TEST_DATABASE_URL=" not in lines[3:]
 
 
-def test_existing_urls_are_kept_and_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_existing_url_is_kept_and_its_host_reused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DATABASE_URL", raising=False)
     monkeypatch.delenv("TEST_DATABASE_URL", raising=False)
     env = tmp_path / ".env"
     env.write_text("DATABASE_URL=postgresql+psycopg://me:secret@db:5433/mine\n")
     setup_db.write_env_urls(env)
-    assert env.read_text().splitlines()[1] == "TEST_DATABASE_URL=postgresql+psycopg://me:secret@db:5433/podi_test"
+    test = make_url(env.read_text().splitlines()[1].split("=", 1)[1])
+    assert (test.host, test.port, test.username, test.database) == ("db", 5433, "podi_test", "podi_test")
+    assert test.password != "secret"
     before = env.read_text()
     setup_db.write_env_urls(env)
     assert env.read_text() == before
@@ -116,3 +120,12 @@ def test_sudo_creates_or_updates_the_user(monkeypatch: pytest.MonkeyPatch) -> No
     assert command[:4] == ["sudo", "-u", "postgres", "psql"]
     assert "ALTER ROLE \"podi\"" in command[-1] and "CREATE ROLE \"podi\"" in command[-1]
     assert "PASSWORD 'pa''ss'" in command[-1]
+    assert 'ALTER DATABASE "podi" OWNER TO "podi"' in command[-1]
+
+
+def test_password_falls_back_without_openssl(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing(*args: object, **kwargs: object) -> None:
+        raise FileNotFoundError("openssl")
+
+    monkeypatch.setattr(setup_db.subprocess, "run", missing)
+    assert len(setup_db.new_password()) == 48
