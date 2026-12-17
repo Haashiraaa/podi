@@ -156,11 +156,13 @@ def client(db: Session) -> Iterator[TestClient]:
     """A test client of the API whose requests use the test's own database session."""
     from backend.src.db.session import get_db
     from backend.src.main import app
+    from backend.src.security.ratelimit import RateLimiter, get_limiter
 
     def same_session() -> Iterator[Session]:
         yield db
 
     app.dependency_overrides[get_db] = same_session
+    app.dependency_overrides[get_limiter] = lambda: RateLimiter(lambda: db)
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()

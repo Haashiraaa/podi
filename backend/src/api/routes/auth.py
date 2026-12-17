@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.src.api import limits
 from backend.src.api.deps import get_current_user
 from backend.src.api.schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from backend.src.api.session import end_session, start_session
@@ -18,6 +19,7 @@ from backend.src.db import queries
 from backend.src.db.orm.tables import User
 from backend.src.db.session import get_db
 from backend.src.security.passwords import DUMMY_HASH, hash_password, verify_password
+from backend.src.security.ratelimit import RateLimiter, client_ip, get_limiter
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -33,7 +35,9 @@ def signed_in(request: Request, response: Response, user: User) -> TokenOut:
 
 
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenOut:
+def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db),
+             limiter: RateLimiter = Depends(get_limiter)) -> TokenOut:
+    limiter.consume([limits.register_attempts(client_ip(request))])
     if queries.user_by_email(db, body.email):
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_MAYBE_TAKEN)
     try:
@@ -46,11 +50,17 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
 
 
 @router.post("/login", response_model=TokenOut)
-def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db)) -> TokenOut:
+def login(body: LoginIn, request: Request, response: Response, db: Session = Depends(get_db),
+          limiter: RateLimiter = Depends(get_limiter)) -> TokenOut:
+    ip = client_ip(request)
+    failures = limits.login_failures(ip, body.email)
+    limiter.consume([limits.login_attempts(ip)])
+    limiter.check([failures])
     user = queries.user_by_email(db, body.email)
     # checks a dummy hash when there is no such user, so both cases take as long
     right = verify_password(user.password_hash if user else DUMMY_HASH, body.password)
     if user is None or not right or not user.is_active:
+        limiter.hit([failures])
         raise HTTPException(status.HTTP_400_BAD_REQUEST, WRONG_LOGIN)
     return signed_in(request, response, user)
 

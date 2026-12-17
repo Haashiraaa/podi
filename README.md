@@ -75,6 +75,10 @@ new key in front of the old ones. The web app signs in with an HttpOnly
 cookie and sends `X-Podi-Client: web` on every request; scripts send
 `Authorization: Bearer <token>` instead.
 
+Login and sign-up are rate limited (`backend/src/api/limits.py`): 30 logins per address per
+10 minutes, 5 wrong passwords per address and account per 10 minutes, 5 sign-ups per address
+per hour. Past a limit the API answers 429 with `Retry-After`.
+
 With the API running, `python -m scripts.test.api` checks it end to end (health, sign-up,
 setups, plug-ins, log out). Add `--email` and `--password` to use your own account.
 
@@ -109,7 +113,7 @@ backend/
     db/          orm/ (base.py, tables.py), session.py, queries.py
     workers/     scheduler.py: runs every enabled setup when its candle closes
     api/         routes/ (auth, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
-    security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet)
+    security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet), ratelimit.py
     main.py      the FastAPI app
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>

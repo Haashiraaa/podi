@@ -117,3 +117,19 @@ class SignalRow(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB)  # the whole Signal
     created_at: Mapped[datetime] = created_column()
     sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class RateLimitEvent(Base):
+    """One counted attempt, for the rate limiter (security/ratelimit.py). Kept in Postgres
+    rather than memory so every API worker sees the same counts and a restart forgets none.
+    Rows older than a day are pruned now and then."""
+
+    __tablename__ = "rate_limit_events"
+    __table_args__ = (
+        Index("ix_rate_limit_events_bucket_created_at", "bucket", "created_at"),
+        Index("ix_rate_limit_events_created_at", "created_at"),
+    )
+
+    id: Mapped[int] = id_column()
+    bucket: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = created_column()

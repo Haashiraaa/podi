@@ -79,3 +79,19 @@ def test_a_disabled_account_cannot_sign_in(client: TestClient, db: Session) -> N
 
 def test_health(client: TestClient) -> None:
     assert client.get("/api/health").json()["status"] == "ok"
+
+
+def test_wrong_passwords_are_limited_per_account(client: TestClient) -> None:
+    register(client)
+    wrong = {**ME, "password": "wrong horse"}
+    for _ in range(5):
+        assert client.post("/api/auth/login", json=wrong).status_code == 400
+    blocked = client.post("/api/auth/login", json=ME)  # even the right one, for a while
+    assert blocked.status_code == 429 and int(blocked.headers["Retry-After"]) > 0
+    assert client.post("/api/auth/login", json={**ME, "email": "other@example.com"}).status_code == 400
+
+
+def test_sign_ups_are_limited_per_address(client: TestClient) -> None:
+    for n in range(5):
+        register(client, {**ME, "email": f"me{n}@example.com"})
+    assert client.post("/api/auth/register", json={**ME, "email": "me9@example.com"}).status_code == 429
