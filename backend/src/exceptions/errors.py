@@ -1,0 +1,55 @@
+"""Every custom error in podi. Catch PodiError to catch them all.
+
+Each one also subclasses the built-in error it replaces, so `except KeyError` and the like
+keep working.
+"""
+
+from __future__ import annotations
+
+
+class PodiError(Exception):
+    """Base of every podi error."""
+
+
+# --------------------------------------------------------------------------------------
+# Plug-ins
+# --------------------------------------------------------------------------------------
+class PluginError(PodiError):
+    """A plug-in is defined or picked wrongly."""
+
+
+class PluginDefinitionError(PluginError, TypeError):
+    """A plug-in class has no name, or its name is already taken in its kind."""
+
+
+class UnknownPlugin(PluginError, KeyError):
+    """No plug-in of that kind is registered under that name."""
+
+    def __str__(self) -> str:  # KeyError would wrap the message in quotes
+        return str(self.args[0]) if self.args else ""
+
+
+# --------------------------------------------------------------------------------------
+# Data sources
+# --------------------------------------------------------------------------------------
+class SourceError(PodiError, RuntimeError):
+    """An exchange did not give the data."""
+
+
+class LocationBlocked(SourceError):
+    """The exchange refuses requests from this server's country (Binance: HTTP 451)."""
+
+
+class RequestFailed(SourceError):
+    """A request still failed after every retry."""
+
+
+# --------------------------------------------------------------------------------------
+# Notifiers
+# --------------------------------------------------------------------------------------
+class NotifierError(PodiError, RuntimeError):
+    """A channel cannot deliver messages."""
+
+
+class NotifierNotConfigured(NotifierError):
+    """A channel is missing what it needs to send, such as a bot token."""

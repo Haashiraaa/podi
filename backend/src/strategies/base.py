@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import ClassVar
+from typing import Any, ClassVar
 
 import pandas as pd
 
@@ -32,3 +32,7 @@ class Strategy(Plugin):
         self, symbol: str, timeframe: Timeframe, frames: dict[str, pd.DataFrame]
     ) -> StrategyResult:
         """Every signal in the window and the state on the last bar."""
+
+    def describe(self, state: dict[str, Any]) -> list[str]:
+        """The end state in plain lines, for a one-coin check. Empty by default."""
+        return []

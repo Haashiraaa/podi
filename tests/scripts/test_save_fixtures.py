@@ -8,7 +8,6 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from backend.src import scanner
 from backend.src.schemas import Market
 from scripts import save_fixtures
 
@@ -32,7 +31,7 @@ def test_record_and_write_round_trip(
     frames = {"30m": candles("30m", 300, seed=1, drift=0.0006),
               "1h": candles("1h", 300, seed=11, drift=0.0012),
               "4h": candles("4h", 200, seed=21, drift=0.0048)}
-    monkeypatch.setattr(scanner, "make_source", lambda cfg: FakeSource(frames))
+    monkeypatch.setattr(save_fixtures, "make_source", lambda: FakeSource(frames))
 
     assert save_fixtures.main(["--symbols", "TESTUSDT", "--out", str(tmp_path)]) == 0
 

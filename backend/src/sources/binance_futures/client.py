@@ -9,6 +9,8 @@ from typing import Any
 
 import requests
 
+from backend.src.exceptions.errors import LocationBlocked, RequestFailed
+
 BASE_URL = "https://fapi.binance.com"
 RETRIES = 4
 TIMEOUT_S = 15
@@ -16,10 +18,6 @@ WEIGHT_SOFT_LIMIT = 2000  # the hard limit is 2400 per minute per IP
 WEIGHT_PAUSE_S = 15
 
 log = logging.getLogger(__name__)
-
-
-class LocationBlocked(RuntimeError):
-    """Binance refuses requests from this server's country (HTTP 451)."""
 
 
 class BinanceClient:
@@ -46,7 +44,7 @@ class BinanceClient:
             if r.status_code == 200:
                 return r.json()
             last = self._failure(path, r, attempt)
-        raise RuntimeError(f"request failed: {last}")
+        raise RequestFailed(f"request failed: {last}")
 
     def _pace(self) -> None:
         with self.lock:
