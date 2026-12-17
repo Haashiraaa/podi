@@ -15,7 +15,8 @@ class Strategy(Plugin):
     """Turns candles into signals in the shared format.
 
     The engine asks `requirements()` which candles to fetch, then passes them to `evaluate()`
-    keyed by timeframe, closed candles only.
+    keyed by timeframe. The base timeframe holds closed candles only; the other timeframes
+    end with the candle still forming, as the exchange returns them.
     """
 
     kind = "strategy"

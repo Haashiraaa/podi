@@ -28,6 +28,7 @@ from typing import Any
 import pandas as pd
 
 from backend.src import scanner
+from backend.src.sources.base import DataSource, drop_forming, now_ms
 
 DEFAULT_SYMBOLS = [
     "BTCUSDT",
@@ -63,18 +64,18 @@ def plain(value: Any) -> Any:  # noqa: ANN401  (turns any numpy value into JSON)
     return value
 
 
-def record(api: scanner.Api, symbol: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
+def record(source: DataSource, symbol: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
     """Fetch candles the way process_symbol does and run the strategy on them."""
     tf = cfg["timeframe"]
-    df_base = scanner.drop_forming(scanner.fetch_klines(api, symbol, tf, scanner.CACHE_BARS[tf]))
+    df_base = drop_forming(source.fetch_candles(symbol, tf, scanner.CACHE_BARS[tf]))
     if len(df_base) < cfg["min_bars"]:
         return None
-    df_regime = scanner.fetch_klines(api, symbol, cfg["regime_tf"], scanner.CACHE_BARS[cfg["regime_tf"]])
-    df_sr = scanner.fetch_klines(api, symbol, cfg["sr_tf"], scanner.CACHE_BARS[cfg["sr_tf"]])
+    df_regime = source.fetch_candles(symbol, cfg["regime_tf"], scanner.CACHE_BARS[cfg["regime_tf"]])
+    df_sr = source.fetch_candles(symbol, cfg["sr_tf"], scanner.CACHE_BARS[cfg["sr_tf"]])
     result = scanner.analyze(df_base, df_regime, df_sr, cfg)
     return {
         "symbol": symbol,
-        "recorded_at_ms": scanner.now_ms(),
+        "recorded_at_ms": now_ms(),
         "timeframes": {"base": tf, "regime": cfg["regime_tf"], "sr": cfg["sr_tf"]},
         "candles": {
             "base": frame_to_rows(df_base),
@@ -93,14 +94,14 @@ def main(argv: list[str] | None = None) -> int:
 
     symbols = args.symbols.split(",") if args.symbols else DEFAULT_SYMBOLS
     cfg = dict(scanner.CFG)
-    api = scanner.Api()
+    source = scanner.make_source(cfg)
     args.out.mkdir(parents=True, exist_ok=True)
 
     failed = 0
     for symbol in symbols:
         symbol = symbol.strip().upper()
         try:
-            data = record(api, symbol, cfg)
+            data = record(source, symbol, cfg)
         except Exception as exc:  # one coin must not stop the rest
             print(f"{symbol}: failed ({exc})")
             failed += 1

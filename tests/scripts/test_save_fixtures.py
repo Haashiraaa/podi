@@ -9,7 +9,21 @@ import pandas as pd
 import pytest
 
 from backend.src import scanner
+from backend.src.schemas import Market
 from scripts import save_fixtures
+
+
+class FakeSource:
+    """Stands in for Binance: the same candles for every symbol."""
+
+    def __init__(self, frames: dict[str, pd.DataFrame]) -> None:
+        self.frames = frames
+
+    def fetch_candles(self, symbol: str, timeframe: str, limit: int) -> pd.DataFrame:
+        return self.frames[timeframe].copy()
+
+    def list_markets(self) -> list[Market]:
+        return []
 
 
 def test_record_and_write_round_trip(
@@ -18,8 +32,7 @@ def test_record_and_write_round_trip(
     frames = {"30m": candles("30m", 300, seed=1, drift=0.0006),
               "1h": candles("1h", 300, seed=11, drift=0.0012),
               "4h": candles("4h", 200, seed=21, drift=0.0048)}
-    monkeypatch.setattr(scanner, "fetch_klines", lambda api, sym, tf, limit: frames[tf].copy())
-    monkeypatch.setattr(scanner, "Api", lambda: None)
+    monkeypatch.setattr(scanner, "make_source", lambda cfg: FakeSource(frames))
 
     assert save_fixtures.main(["--symbols", "TESTUSDT", "--out", str(tmp_path)]) == 0
 
