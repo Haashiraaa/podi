@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.3.0](https://github.com/Haashiraaa/podi/compare/podi-v0.2.0...podi-v0.3.0) (2026-12-17)
+
+
+### Features
+
+* **scripts:** setup_db writes missing database URLs to the top of .env ([#17](https://github.com/Haashiraaa/podi/issues/17)) ([eaba2f2](https://github.com/Haashiraaa/podi/commit/eaba2f2cb5a6934ec328035c77e696125ffd2c2d))
+
 ## [0.2.0](https://github.com/Haashiraaa/podi/compare/podi-v0.1.5...podi-v0.2.0) (2026-12-17)
 
 
