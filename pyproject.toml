@@ -23,7 +23,7 @@ dependencies = [
     "argon2-cffi==25.1.0",        # password hashing
     "email-validator==2.4.0",     # checks emails at sign-up (pydantic EmailStr)
     "cryptography==51.0.1",       # encrypts bot tokens in the database (Fernet)
-    "haashi==1.3.2",              # atomic file writes, multi-process error log (our own toolkit)
+    "haashi==1.8.1",              # shared logger, error log, atomic file writes (our own toolkit)
 ]
 
 [project.scripts]

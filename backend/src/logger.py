@@ -5,15 +5,15 @@ saved with their tracebacks to the shared error log.
     logger.info("scan done")
     report_error("scan failed", exc, context="scheduler: setup 3 scan")
 
-Messages are plain strings (use f-strings). Lines go to stderr as `[LEVEL] message`, in colour
-on a terminal. The error log is one JSON object per line in ERROR_LOG_DIR/errors_log.jsonl
+Messages are plain strings (use f-strings). Lines go to stderr as
+`2026-12-17 20:30:06 [INFO] podi: message`, in colour on a terminal; LOG_LEVEL picks the lowest
+level shown and LOG_JSON=true prints JSON lines instead. The error log is one JSON object per line in ERROR_LOG_DIR/errors_log.jsonl
 (default logs/), via haashi's JsonlErrorLogger: safe when the scheduler and several API
 workers write at once, rotated at 5 MB with 5 old files kept.
 """
 
 from __future__ import annotations
 
-import logging
 from functools import lru_cache
 from pathlib import Path
 
@@ -31,7 +31,12 @@ def get_error_log() -> JsonlErrorLogger:
     return JsonlErrorLogger(log_dir, max_bytes=MAX_BYTES, backups=BACKUPS)
 
 
-logger = Logger(level=logging.INFO)
+def make_logger() -> Logger:
+    settings = get_settings()
+    return Logger(level=settings.log_level, name="podi", show_time=True, json=settings.log_json)
+
+
+logger = make_logger()
 
 
 def report_error(message: str, exc: BaseException, context: str) -> None:
