@@ -7,6 +7,7 @@ import time
 
 import requests
 
+from backend.src.exceptions.errors import NotifierNotConfigured
 from backend.src.notifiers.base import Notifier
 from backend.src.schemas import TelegramSettings
 
@@ -30,9 +31,10 @@ class Telegram(Notifier):
 
     def send(self, text: str) -> bool:
         if not self.configured:
-            raise RuntimeError("Telegram needs a bot token and a chat id")
+            raise NotifierNotConfigured("Telegram needs a bot token and a chat id")
         for _ in range(ATTEMPTS):
             if self.attempt(text):
+                time.sleep(self.settings.send_interval)
                 return True
         return False
 

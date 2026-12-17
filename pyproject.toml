@@ -33,17 +33,14 @@ testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 pythonpath = ["."]
 
-# backend/src/scanner.py is the original script, kept unchanged as the reference until the
-# plug-in modules replace it (plan phase 2). It is left out of lint and type checks until then.
 [tool.ruff]
 line-length = 100
 target-version = "py311"
-extend-exclude = ["backend/src/scanner.py"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915", "ANN", "FA"]
 ignore = ["B008", "E501"]
-# every function has type annotations (ANN); scanner.py is excluded above until it is replaced
+# every function has type annotations (ANN)
 
 # Keep functions compact: split long logic into small named helpers.
 [tool.ruff.lint.mccabe]
@@ -63,6 +60,6 @@ required-imports = ["from __future__ import annotations"]
 
 [tool.pyright]
 include = ["backend", "scripts", "tests"]
-exclude = ["backend/src/scanner.py", "**/__pycache__"]
+exclude = ["**/__pycache__"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"

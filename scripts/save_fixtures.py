@@ -1,4 +1,4 @@
-"""Save real Binance candles and the signals today's scanner gives on them, as test data.
+"""Save real Binance candles and the signals Momentum v4 gives on them, as test data.
 
 Run it once on a machine that can reach Binance, then commit what it writes:
 
@@ -7,8 +7,8 @@ Run it once on a machine that can reach Binance, then commit what it writes:
 
 It writes, for each coin, into tests/backend/fixtures/candles/:
 
-    <SYMBOL>.json   the 30m, 1h and 4h candles exactly as the scanner used them, plus the
-                    signals and end state that backend/src/scanner.py computed on them
+    <SYMBOL>.json   the 30m, 1h and 4h candles exactly as a scan uses them, plus the
+                    signals and end state Momentum v4 computed on them
 
 The test tests/backend/strategies/momentum_v4/test_recorded.py replays every file through the
 strategy and fails if a single signal changes. That is what keeps the plug-in refactor honest.
@@ -27,8 +27,11 @@ from typing import Any
 
 import pandas as pd
 
-from backend.src import scanner
-from backend.src.sources.base import DataSource, drop_forming, now_ms
+from backend.src.engine.candles import CandleCache, load_frames
+from backend.src.schemas import ScanConfig
+from backend.src.sources.base import DataSource, now_ms
+from backend.src.sources.binance_futures import BinanceFutures
+from backend.src.strategies.momentum_v4 import MomentumV4
 
 DEFAULT_SYMBOLS = [
     "BTCUSDT",
@@ -64,19 +67,23 @@ def plain(value: Any) -> Any:  # noqa: ANN401  (turns any numpy value into JSON)
     return value
 
 
-def record(source: DataSource, symbol: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
-    """Fetch candles the way process_symbol does and run the strategy on them."""
-    tf = cfg["timeframe"]
-    df_base = drop_forming(source.fetch_candles(symbol, tf, scanner.CACHE_BARS[tf]))
-    if len(df_base) < cfg["min_bars"]:
+def make_source() -> DataSource:
+    return BinanceFutures()
+
+
+def record(cache: CandleCache, symbol: str, config: ScanConfig) -> dict[str, Any] | None:
+    """Fetch candles the way a scan does and run the strategy on them."""
+    tf, strategy = config.timeframe, MomentumV4()
+    frames = load_frames(cache, symbol, tf, strategy.requirements(tf))
+    if len(frames[tf]) < config.min_bars:
         return None
-    df_regime = source.fetch_candles(symbol, cfg["regime_tf"], scanner.CACHE_BARS[cfg["regime_tf"]])
-    df_sr = source.fetch_candles(symbol, cfg["sr_tf"], scanner.CACHE_BARS[cfg["sr_tf"]])
-    result = scanner.analyze(df_base, df_regime, df_sr, cfg)
+    regime_tf, sr_tf = strategy.settings.regime_tf, strategy.settings.sr_tf
+    df_base, df_regime, df_sr = frames[tf], frames[regime_tf], frames[sr_tf]
+    result = strategy.run(df_base, df_regime, df_sr)
     return {
         "symbol": symbol,
         "recorded_at_ms": now_ms(),
-        "timeframes": {"base": tf, "regime": cfg["regime_tf"], "sr": cfg["sr_tf"]},
+        "timeframes": {"base": tf, "regime": regime_tf, "sr": sr_tf},
         "candles": {
             "base": frame_to_rows(df_base),
             "regime": frame_to_rows(df_regime),
@@ -93,15 +100,15 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
 
     symbols = args.symbols.split(",") if args.symbols else DEFAULT_SYMBOLS
-    cfg = dict(scanner.CFG)
-    source = scanner.make_source(cfg)
+    config = ScanConfig()
+    cache = CandleCache(make_source())
     args.out.mkdir(parents=True, exist_ok=True)
 
     failed = 0
     for symbol in symbols:
         symbol = symbol.strip().upper()
         try:
-            data = record(source, symbol, cfg)
+            data = record(cache, symbol, config)
         except Exception as exc:  # one coin must not stop the rest
             print(f"{symbol}: failed ({exc})")
             failed += 1

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 
 from backend.src.schemas import (
@@ -17,7 +19,7 @@ from backend.src.schemas import (
 )
 from backend.src.strategies.base import Strategy
 from backend.src.strategies.momentum_v4.strategy import analyze
-from backend.src.strategies.momentum_v4.text import condition_text, levels_text
+from backend.src.strategies.momentum_v4.text import condition_text, levels_text, state_lines
 
 BARS: dict[str, int] = {"4h": 200}  # every other timeframe: DEFAULT_BARS
 DEFAULT_BARS = 300
@@ -69,3 +71,6 @@ class MomentumV4(Strategy):
     def run(self, base: pd.DataFrame, regime: pd.DataFrame, sr: pd.DataFrame) -> MomentumResult:
         """The raw `analyze()` result with these settings."""
         return analyze(base, regime, sr, self.settings.model_dump())
+
+    def describe(self, state: dict[str, Any]) -> list[str]:
+        return state_lines(state)

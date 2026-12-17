@@ -3,9 +3,8 @@
 A crypto signal scanner that is being turned into a backend service with plug-ins:
 strategies, data sources, coin filters, enrichers and alert channels.
 
-Today it holds the original Momentum Strategy v4 scanner (Binance USDT futures to Telegram)
-at `backend/src/scanner.py`, unchanged. The plan is to split it into modules under
-`backend/src/` step by step, with tests proving the signals stay identical.
+Today it runs the Momentum Strategy v4 scanner (Binance USDT futures to Telegram), built from
+plug-ins under `backend/src/`. Recorded real candles prove the signals match the original script.
 
 ## Setup
 
@@ -18,7 +17,7 @@ pip install -e ".[dev]"
 cp .env.example .env             # then fill in your Telegram token and chat id
 ```
 
-## Run the current scanner
+## Run the scanner
 
 The scanner reads its settings from environment variables (see `.env.example`).
 
@@ -52,11 +51,19 @@ into the changelog, version and tags. See [docs/releasing.md](docs/releasing.md)
 ```
 backend/
   src/
-    scanner.py   original scanner, kept as the reference until the refactor is done
-                 the plug-in modules (strategies/, sources/, notifiers/ ...) go here,
-                 imported as backend.src.<module>
+    scanner.py   command line (--list-universe, --check, --once, --dry-run)
+    engine/      one scan pass: candles, sent-signal memory, delivery
+    plugins.py   the base every plug-in builds on (registry by name, settings)
+    strategies/  momentum_v4/          sources/   binance_futures/
+    filters/     volume.py             enrichers/ mexc.py
+    notifiers/   telegram.py, console.py
+    exceptions/  errors.py: every custom error
+    schemas.py   shared models, settings and enums
+                 everything is imported as backend.src.<module>
 tests/
   backend/       offline tests, laid out like the plug-ins
+    engine/
+    exceptions/
     strategies/momentum_v4/
     sources/binance_futures/
     filters/

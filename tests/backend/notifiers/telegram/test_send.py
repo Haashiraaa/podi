@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 import requests
 
+from backend.src.exceptions.errors import NotifierNotConfigured
 from backend.src.notifiers import telegram
 from backend.src.notifiers.base import Notifier
 from backend.src.notifiers.telegram import Telegram
@@ -55,7 +56,7 @@ def test_posts_to_the_chat(posts: list[Reply | Exception]) -> None:
 def test_waits_as_told_when_rate_limited(posts: list[Reply | Exception]) -> None:
     posts += [Reply(429, {"parameters": {"retry_after": 4}}), requests.ConnectionError(), Reply(200)]
     assert BOT.send("hi")
-    assert slept == [5, 3]
+    assert slept == [5, 3, 1.1]
 
 
 def test_gives_up_after_five_tries(posts: list[Reply | Exception]) -> None:
@@ -65,7 +66,7 @@ def test_gives_up_after_five_tries(posts: list[Reply | Exception]) -> None:
 
 
 def test_refuses_without_token_or_chat() -> None:
-    with pytest.raises(RuntimeError, match="bot token"):
+    with pytest.raises(NotifierNotConfigured, match="bot token"):
         Telegram().send("hi")
 
 

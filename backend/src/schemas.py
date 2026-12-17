@@ -53,6 +53,7 @@ class RegimeSource(StrEnum):
 
 
 Timeframe = Literal["15m", "30m", "1h", "4h"]
+ScanTimeframe = Literal["15m", "30m"]  # timeframes a scan can run on
 
 # --------------------------------------------------------------------------------------
 # Type aliases
@@ -223,6 +224,34 @@ class TelegramSettings(NotifierSettings):
 
     bot_token: SecretStr = SecretStr("")
     chat_id: str = ""
+    send_interval: float = Field(default=1.1, ge=0, description="pause after each message (chat limits)")
+
+
+class PluginChoice(BaseModel):
+    """A plug-in picked by name, with its settings (validated by the plug-in itself)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class ScanConfig(BaseModel):
+    """One scan setup: which plug-ins to use and how often to run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    timeframe: ScanTimeframe = "30m"
+    min_bars: int = Field(default=250, ge=1, description="skip coins with fewer closed candles")
+    workers: int = Field(default=6, ge=1, description="coins evaluated at the same time")
+    scan_delay_s: float = Field(default=6, ge=0, description="wait after the candle closes")
+    universe_refresh_h: float = Field(default=24, gt=0, description="how often the coin list reloads")
+    state_file: str = "sent_signals.json"
+    source: PluginChoice = PluginChoice(name="binance_futures")
+    coin_filter: PluginChoice = PluginChoice(name="volume")
+    strategy: PluginChoice = PluginChoice(name="momentum_v4")
+    enrichers: list[PluginChoice] = Field(default_factory=lambda: [PluginChoice(name="mexc")])
+    notifier: PluginChoice = PluginChoice(name="telegram")
 
 
 class MomentumV4Settings(BaseModel):

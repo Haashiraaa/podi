@@ -14,7 +14,8 @@ from typing import Any, ClassVar, Self
 
 from pydantic import BaseModel
 
-from backend.src.schemas import NoSettings
+from backend.src.exceptions.errors import PluginDefinitionError, UnknownPlugin
+from backend.src.schemas import NoSettings, PluginChoice
 
 
 class Plugin(ABC):
@@ -34,9 +35,9 @@ class Plugin(ABC):
             return
         name = cls.__dict__.get("name")
         if not name:
-            raise TypeError(f"{cls.__name__} must set a `name` to be registered")
+            raise PluginDefinitionError(f"{cls.__name__} must set a `name` to be registered")
         if name in cls.registry:
-            raise TypeError(f"two {cls.kind} plug-ins are named {name!r}")
+            raise PluginDefinitionError(f"two {cls.kind} plug-ins are named {name!r}")
         cls.registry[name] = cls
 
     @classmethod
@@ -46,8 +47,13 @@ class Plugin(ABC):
             return cls.registry[name]  # type: ignore[return-value]
         except KeyError:
             known = ", ".join(sorted(cls.registry)) or "none"
-            raise KeyError(f"no {cls.kind} plug-in named {name!r} (known: {known})") from None
+            raise UnknownPlugin(f"no {cls.kind} plug-in named {name!r} (known: {known})") from None
 
     @classmethod
     def names(cls) -> list[str]:
         return sorted(cls.registry)
+
+    @classmethod
+    def from_choice(cls, choice: PluginChoice) -> Self:
+        """A ready plug-in of this kind, from a name and settings in a scan setup."""
+        return cls.get(choice.name)(choice.settings)

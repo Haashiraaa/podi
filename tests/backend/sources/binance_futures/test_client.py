@@ -7,7 +7,8 @@ from typing import Any
 import pytest
 import requests
 
-from backend.src.sources.binance_futures import BinanceClient, LocationBlocked, client
+from backend.src.exceptions.errors import LocationBlocked, RequestFailed
+from backend.src.sources.binance_futures import BinanceClient, client
 
 
 class Reply:
@@ -81,5 +82,5 @@ def test_location_block_stops_at_once(sleeps: list[float]) -> None:
 
 def test_gives_up_after_four_tries(sleeps: list[float]) -> None:
     api = make(*(Reply(500, "oops") for _ in range(4)))
-    with pytest.raises(RuntimeError, match="HTTP 500"):
+    with pytest.raises(RequestFailed, match="HTTP 500"):
         api.get("/x")

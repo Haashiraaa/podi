@@ -2,10 +2,7 @@
 
     tests/backend/strategies/<strategy>/   tests/backend/sources/<source>/
     tests/backend/filters/                 tests/backend/enrichers/
-    tests/backend/notifiers/<channel>/
-
-Until the refactor lands they exercise the reference scanner (backend/src/scanner.py);
-each test moves to the matching module in backend/src as that module is built.
+    tests/backend/notifiers/<channel>/     tests/backend/engine/
 """
 from __future__ import annotations
 

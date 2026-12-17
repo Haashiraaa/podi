@@ -1,254 +1,49 @@
-#!/usr/bin/env python3
-"""
-Momentum Strategy scanner: Binance USDT-M futures -> Telegram.
+"""Command line for the scanner: Binance USDT-M futures -> Momentum v4 -> Telegram by default.
 
-Python port of the TradingView "Momentum Strategy v4" indicator:
-  - SMA 50 trend + EMA 9 pullback entries
-  - market regime filter (ADX, Choppiness, SMA slope, 4H regime, confirmation candles)
-  - 1H trend must agree with the 4H regime (switchable)
-  - range signals near support / resistance when the two levels are far enough apart (on by default)
-  - Bollinger squeeze block
-  - ATR based stop loss, TP1 and TP2
-  - every signal says whether it was given in a Trend or a Ranging market
+Usage:
+  python backend/src/scanner.py --list-universe              # how many coins pass each volume filter
+  python backend/src/scanner.py --check SOLUSDT              # recent signals for one coin
+  python backend/src/scanner.py --once --dry-run --top 50    # one scan, print instead of sending
+  python backend/src/scanner.py                              # run forever (needs the Telegram settings)
 
-Data comes from Binance. Each message also says whether the coin is listed on MEXC futures.
-
-How it runs:
-  every candle close (default 30m) it pulls the latest candles for the coins that pass the
-  volume and activity filters, computes the signal on the last CLOSED candle,
-  and sends any new signal to Telegram.
-
-Usage examples:
-  python scanner.py --list-universe              # how many coins pass each volume filter
-  python scanner.py --check SOLUSDT              # print recent signals for one coin (compare with your chart)
-  python scanner.py --once --dry-run --top 50    # one scan, print instead of sending
-  python scanner.py                              # run forever (needs TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
-
-All strategy settings are in CFG below and mirror the Pine inputs.
+Settings come from environment variables (see .env.example). The work itself is done by the
+plug-ins in backend/src/ and the engine in backend/src/engine/.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import logging
 import os
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Mapping
 
 import pandas as pd
+from pydantic import ValidationError
 
+from backend.src.engine import Plugins, Scanner, SentSignals
 from backend.src.enrichers.mexc import MexcListing
-from backend.src.filters.volume import VolumeFilter
-from backend.src.notifiers.telegram import Telegram
-from backend.src.sources.base import decimals_from_tick, drop_forming, now_ms
-from backend.src.sources.binance_futures import BinanceFutures
-from backend.src.strategies.momentum_v4 import DEFAULTS as MOMENTUM_V4_DEFAULTS
-from backend.src.strategies.momentum_v4 import REG_NAME, analyze
-from backend.src.strategies.momentum_v4.plugin import to_signal
-from backend.src.strategies.momentum_v4.text import condition_text
+from backend.src.schemas import (
+    Market,
+    PluginChoice,
+    ScanConfig,
+    Side,
+    Signal,
+    VolumeFilterSettings,
+)
 
-# --------------------------------------------------------------------------------------
-# Settings (names follow the Pine inputs)
-# --------------------------------------------------------------------------------------
-CFG = {
-    # which coins to watch (all of these must pass)
-    "timeframe": os.getenv("TIMEFRAME", "30m"),      # 15m or 30m
-    "min_quote_volume": float(os.getenv("MIN_VOLUME", "10000000")),  # 24h volume in USDT
-    "min_range_pct": float(os.getenv("MIN_RANGE_PCT", "1.0")),       # 24h high-low as % of price (activity)
-    "min_listing_days": 20,                          # new listings have too little history for the 4H regime
-    "top_n": int(os.getenv("TOP_N", "400")),         # cap after filtering, biggest volume first. 0 = no cap
-    "min_bars": 250,                                 # skip coins with fewer closed candles than this
-    "exclude": [],                                   # e.g. ["BTCDOMUSDT"]
-    **MOMENTUM_V4_DEFAULTS,
-    # message
-    "include_context": True,                         # adds a line with the distance to the next levels
-    "mexc_tag": True,                                # adds a line saying whether the coin is on MEXC futures
-}
-
-INTERVAL_MS = {"15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000}
-SCAN_DELAY_S = 6                                     # wait after the candle closes before scanning
-STATE_FILE = os.getenv("STATE_FILE", "sent_signals.json")
-CACHE_BARS = {"30m": 300, "15m": 300, "1h": 300, "4h": 200}
+INTERVAL_S = {"15m": 900, "30m": 1800}
+VOLUME_FLOORS = (1e6, 5e6, 10e6, 25e6, 50e6, 100e6)
+ENV_FILTER = {"MIN_VOLUME": "min_quote_volume", "MIN_RANGE_PCT": "min_range_pct", "TOP_N": "top_n"}
 
 log = logging.getLogger("scanner")
 
 
 # --------------------------------------------------------------------------------------
-# Binance access: backend/src/sources/binance_futures/
+# Settings
 # --------------------------------------------------------------------------------------
-def make_source(cfg):
-    return BinanceFutures({"exclude": cfg["exclude"]})
-
-
-def fetch_klines(api, symbol, interval, limit):
-    return api.fetch_candles(symbol, interval, limit)
-
-
-class HtfCache:
-    """Higher timeframe candles only change when a new candle opens, so reuse them until then."""
-
-    def __init__(self):
-        self.data = {}
-
-    def get(self, api, symbol, interval):
-        key = (symbol, interval)
-        hit = self.data.get(key)
-        if hit is not None and now_ms() < int(hit["ct"].iloc[-1]):
-            return hit
-        df = fetch_klines(api, symbol, interval, CACHE_BARS[interval])
-        self.data[key] = df
-        return df
-
-
-# --------------------------------------------------------------------------------------
-# Coin selection and MEXC listing
-# --------------------------------------------------------------------------------------
-def fetch_market(api, cfg):
-    """All trading USDT perpetuals with 24h volume and activity. Returns (markets, tick sizes)."""
-    markets = api.list_markets()
-    return markets, {m.symbol: m.tick_size for m in markets}
-
-
-def coin_filter(cfg):
-    keys = ("min_quote_volume", "min_range_pct", "min_listing_days", "top_n")
-    return VolumeFilter({k: cfg[k] for k in keys})
-
-
-def select_symbols(markets, cfg):
-    return coin_filter(cfg).select(markets)
-
-
-def load_universe(api, cfg):
-    rows, ticks = fetch_market(api, cfg)
-    return select_symbols(rows, cfg), ticks
-
-
-# --------------------------------------------------------------------------------------
-# Strategy: backend/src/strategies/momentum_v4/
-# MEXC tag: backend/src/enrichers/mexc.py      Telegram: backend/src/notifiers/telegram.py
-# --------------------------------------------------------------------------------------
-def make_signal(sym, tf, ev, ticks, mexc):
-    signal = to_signal(sym, tf, ev)
-    signal.decimals = decimals_from_tick(ticks.get(sym, "0.0001"))
-    if mexc is not None:
-        signal.extras.update(mexc.enrich(signal))
-    return signal
-
-
-def load_state():
-    try:
-        with open(STATE_FILE) as fh:
-            return json.load(fh)
-    except (FileNotFoundError, json.JSONDecodeError):
-        return {}
-
-
-def save_state(state):
-    tmp = STATE_FILE + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(state, fh)
-    os.replace(tmp, STATE_FILE)
-
-
-# --------------------------------------------------------------------------------------
-# Scanning
-# --------------------------------------------------------------------------------------
-def process_symbol(sym, api, cache, cfg):
-    tf = cfg["timeframe"]
-    df30 = drop_forming(fetch_klines(api, sym, tf, CACHE_BARS[tf]))
-    if len(df30) < cfg["min_bars"]:
-        return None
-    df4 = cache.get(api, sym, cfg["regime_tf"])
-    df1 = cache.get(api, sym, cfg["sr_tf"])
-    return analyze(df30, df4, df1, cfg)
-
-
-def scan(api, cache, symbols, ticks, cfg, state, dry_run, notifier, mexc):
-    t0 = time.time()
-    tf = cfg["timeframe"]
-    found, failed, skipped = [], 0, 0
-
-    def work(sym):
-        try:
-            return sym, process_symbol(sym, api, cache, cfg)
-        except Exception as e:                       # one bad coin must not stop the scan
-            log.warning("%s failed: %s", sym, e)
-            return sym, "error"
-
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        for sym, res in pool.map(work, symbols):
-            if res == "error":
-                failed += 1
-            elif res is None:
-                skipped += 1
-            elif res["events"] and res["events"][-1]["i"] == res["n"] - 1:
-                ev = res["events"][-1]
-                if state.get(sym) != ev["ot"]:
-                    found.append((sym, ev))
-
-    for sym, ev in found:
-        msg = notifier.render(make_signal(sym, tf, ev, ticks, mexc))
-        if dry_run:
-            print("\n" + msg)
-            ok = True
-        else:
-            ok = notifier.send(msg)
-            time.sleep(1.1)                          # stay under Telegram's per-chat limits
-        if ok:
-            state[sym] = ev["ot"]
-    if found and not dry_run:
-        save_state(state)
-    log.info("scan done in %.0fs: %d coins, %d new signals, %d failed, %d skipped",
-             time.time() - t0, len(symbols), len(found), failed, skipped)
-
-
-def run_check(api, sym, ticks, cfg, mexc, bars=150):
-    cache = HtfCache()
-    res = process_symbol(sym, api, cache, cfg)
-    if res is None:
-        print("Not enough history for", sym)
-        return
-    dec = decimals_from_tick(ticks.get(sym, "0.0001"))
-    print(f"{sym} {cfg['timeframe']}: signals in the last {bars} candles (times are UTC)")
-    for ev in res["events"]:
-        if ev["i"] >= res["n"] - bars:
-            t = pd.to_datetime(ev["ot"], unit="ms").strftime("%Y-%m-%d %H:%M")
-            print(f"  {t}  {'LONG ' if ev['dir'] == 1 else 'SHORT'}  entry {ev['entry']:.{dec}f}  "
-                  f"SL {ev['sl']:.{dec}f}  TP1 {ev['tp1']:.{dec}f}  TP2 {ev['tp2']:.{dec}f}  [{condition_text(ev)}]")
-    print(f"Now: regime {REG_NAME[res['eff_reg']]} (4H {REG_NAME[res['htf_reg']]}, 1H {REG_NAME[res['h1_reg']]}, "
-          f"chart {REG_NAME[res['chart_reg']]}), ADX {res['adx']:.1f}, CHOP {res['chop']:.1f}, "
-          f"squeeze lock {res['squeeze_lock']}, next resistance {res['dist_r']:.1f} ATR, next support {res['dist_s']:.1f} ATR")
-    if res["trade_dir"]:
-        print(f"Last signal still open: {'LONG' if res['trade_dir'] == 1 else 'SHORT'}, "
-              f"{res['trade_dist']:.1f} ATR from entry, {'IN ZONE' if res['in_zone'] else 'late'}")
-    listed = mexc.listed(sym) if mexc is not None else None
-    if listed is not None:
-        print("MEXC:", "listed" if listed else "not listed")
-
-
-def list_universe(api, cfg, mexc):
-    rows, ticks = fetch_market(api, cfg)
-    aged = [r for r in rows if r.age_days >= cfg["min_listing_days"]]
-    print(f"USDT perpetuals trading on Binance futures: {len(rows)} ({len(aged)} listed at least {cfg['min_listing_days']} days)")
-    print("Coins by 24h volume floor (activity filter off / on):")
-    for floor in (1e6, 5e6, 10e6, 25e6, 50e6, 100e6):
-        a = sum(1 for r in aged if r.quote_volume >= floor)
-        b = sum(1 for r in aged if r.quote_volume >= floor and r.range_pct >= cfg["min_range_pct"])
-        print(f"  at least {floor / 1e6:>5.0f}M USDT: {a:4d} / {b:4d}")
-    chosen = select_symbols(rows, cfg)
-    print(f"\nWith your settings (volume >= {cfg['min_quote_volume'] / 1e6:.0f}M, 24h range >= {cfg['min_range_pct']}%, "
-          f"top_n {cfg['top_n']}): {len(chosen)} coins")
-    listed = [mexc.listed(s) for s in chosen] if mexc is not None else [None]
-    if None not in listed:
-        n_mexc = sum(listed)
-        print(f"Of those, {n_mexc} are also listed on MEXC futures and {len(chosen) - n_mexc} are Binance only")
-    print("Biggest 15:", ", ".join(chosen[:15]))
-    print("Smallest 15:", ", ".join(chosen[-15:]))
-
-
-def main():
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="Momentum strategy scanner for Binance futures")
     ap.add_argument("--list-universe", action="store_true", help="show how many coins pass the filters and exit")
     ap.add_argument("--check", metavar="SYMBOL", help="print recent signals for one symbol and exit")
@@ -256,65 +51,165 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="print signals instead of sending to Telegram")
     ap.add_argument("--symbols", help="comma separated symbols instead of the filtered list")
     ap.add_argument("--top", type=int, help="cap the number of coins (biggest volume first)")
-    args = ap.parse_args()
+    return ap.parse_args(argv)
 
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    cfg = dict(CFG)
-    if cfg["timeframe"] not in ("15m", "30m"):
-        sys.exit("TIMEFRAME must be 15m or 30m")
+
+def config_from_env(env: Mapping[str, str], args: argparse.Namespace) -> ScanConfig:
+    """The scan setup from environment variables and command line flags."""
+    filter_settings: dict[str, object] = {key: env[var] for var, key in ENV_FILTER.items() if var in env}
     if args.top:
-        cfg["top_n"] = args.top
+        filter_settings["top_n"] = args.top
+    telegram = {"bot_token": env.get("TELEGRAM_BOT_TOKEN", ""), "chat_id": env.get("TELEGRAM_CHAT_ID", "")}
+    notifier = PluginChoice(name="console") if quiet(args) else PluginChoice(name="telegram", settings=telegram)
+    return ScanConfig(
+        timeframe=env.get("TIMEFRAME", "30m"),  # pyright: ignore[reportArgumentType]  (validated)
+        state_file=env.get("STATE_FILE", "sent_signals.json"),
+        coin_filter=PluginChoice(name="volume", settings=filter_settings),
+        notifier=notifier,
+    )
 
-    token = os.getenv("TELEGRAM_BOT_TOKEN", "")
-    chat_id = os.getenv("TELEGRAM_CHAT_ID", "")
-    needs_telegram = not (args.dry_run or args.check or args.list_universe)
-    if needs_telegram and not (token and chat_id):
-        sys.exit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or use --dry-run")
 
-    api = make_source(cfg)
-    cache = HtfCache()
-    state = load_state()
-    mexc = MexcListing() if cfg["mexc_tag"] else None
-    notifier = Telegram({"bot_token": token, "chat_id": chat_id, "show_notes": cfg["include_context"]})
+def quiet(args: argparse.Namespace) -> bool:
+    """True when nothing is sent to Telegram."""
+    return bool(args.dry_run or args.check or args.list_universe)
 
-    if args.list_universe:
-        list_universe(api, cfg, mexc)
+
+def needs_telegram(config: ScanConfig) -> bool:
+    settings = config.notifier.settings
+    return config.notifier.name == "telegram" and not (settings["bot_token"] and settings["chat_id"])
+
+
+# --------------------------------------------------------------------------------------
+# --list-universe
+# --------------------------------------------------------------------------------------
+def list_universe(scanner: Scanner) -> None:
+    rules = VolumeFilterSettings.model_validate(scanner.config.coin_filter.settings)
+    markets = scanner.markets()
+    aged = [m for m in markets if m.age_days >= rules.min_listing_days]
+    print(f"USDT perpetuals trading on Binance futures: {len(markets)} "
+          f"({len(aged)} listed at least {rules.min_listing_days:g} days)")
+    print_floors(aged, rules)
+    chosen = scanner.plugins.coin_filter.select(markets)
+    print(f"\nWith your settings (volume >= {rules.min_quote_volume / 1e6:.0f}M, "
+          f"24h range >= {rules.min_range_pct}%, top_n {rules.top_n}): {len(chosen)} coins")
+    print_mexc_share(scanner, chosen)
+    print("Biggest 15:", ", ".join(chosen[:15]))
+    print("Smallest 15:", ", ".join(chosen[-15:]))
+
+
+def print_floors(aged: list[Market], rules: VolumeFilterSettings) -> None:
+    print("Coins by 24h volume floor (activity filter off / on):")
+    for floor in VOLUME_FLOORS:
+        big = [m for m in aged if m.quote_volume >= floor]
+        active = sum(m.range_pct >= rules.min_range_pct for m in big)
+        print(f"  at least {floor / 1e6:>5.0f}M USDT: {len(big):4d} / {active:4d}")
+
+
+def mexc_tag(scanner: Scanner) -> MexcListing | None:
+    return next((e for e in scanner.plugins.enrichers if isinstance(e, MexcListing)), None)
+
+
+def print_mexc_share(scanner: Scanner, chosen: list[str]) -> None:
+    mexc = mexc_tag(scanner)
+    listed = [mexc.listed(s) for s in chosen] if mexc else [None]
+    if any(x is None for x in listed):
         return
-    if args.check:
-        _, ticks = fetch_market(api, cfg)
-        run_check(api, args.check.upper(), ticks, cfg, mexc)
+    n_mexc = sum(bool(x) for x in listed)
+    print(f"Of those, {n_mexc} are also listed on MEXC futures and {len(chosen) - n_mexc} are Binance only")
+
+
+# --------------------------------------------------------------------------------------
+# --check
+# --------------------------------------------------------------------------------------
+def check_line(signal: Signal) -> str:
+    when = pd.to_datetime(signal.candle_open_time, unit="ms").strftime("%Y-%m-%d %H:%M")
+    side = "LONG " if signal.side == Side.LONG else "SHORT"
+    d = signal.decimals or 0
+    prices = f"entry {signal.entry:.{d}f}  SL {signal.sl:.{d}f}  TP1 {signal.tp1:.{d}f}  TP2 {signal.tp2:.{d}f}"
+    return f"  {when}  {side}  {prices}  [{signal.headline.removeprefix('Condition: ')}]"
+
+
+def run_check(scanner: Scanner, symbol: str, bars: int = 150) -> None:
+    scanner.markets()
+    evaluation = scanner.evaluate(symbol)
+    if evaluation is None:
+        print("Not enough history for", symbol)
         return
+    since = evaluation.open_times[-bars:][0]
+    print(f"{symbol} {scanner.config.timeframe}: signals in the last {bars} candles (times are UTC)")
+    for signal in evaluation.result.signals:
+        if signal.candle_open_time >= since:
+            print(check_line(scanner.finish(signal)))
+    for line in scanner.plugins.strategy.describe(evaluation.result.state):
+        print(line)
+    mexc = mexc_tag(scanner)
+    listed = mexc.listed(symbol) if mexc else None
+    if listed is not None:
+        print("MEXC:", "listed" if listed else "not listed")
 
-    if args.symbols:
-        _, ticks = fetch_market(api, cfg)
-        symbols = [s.strip().upper() for s in args.symbols.split(",") if s.strip()]
-    else:
-        symbols, ticks = load_universe(api, cfg)
-    log.info("Watching %d coins on %s", len(symbols), cfg["timeframe"])
 
-    if args.once:
-        scan(api, cache, symbols, ticks, cfg, state, args.dry_run, notifier, mexc)
-        return
+# --------------------------------------------------------------------------------------
+# Scanning
+# --------------------------------------------------------------------------------------
+def pick_symbols(scanner: Scanner, listed: str | None) -> list[str]:
+    if not listed:
+        return scanner.universe()
+    scanner.markets()  # tick sizes for the price decimals
+    return [s.strip().upper() for s in listed.split(",") if s.strip()]
 
-    if not args.dry_run:
-        notifier.send(f"Scanner started: {len(symbols)} coins, {cfg['timeframe']}")
+
+def sleep_until_next_close(config: ScanConfig) -> None:
+    step = INTERVAL_S[config.timeframe]
+    next_close = (int(time.time()) // step + 1) * step + config.scan_delay_s
+    time.sleep(max(0.0, next_close - time.time()))
+
+
+def refresh_symbols(scanner: Scanner, symbols: list[str]) -> list[str]:
+    """The coin list again; the old one if Binance does not answer."""
+    try:
+        fresh = scanner.universe()
+    except Exception as exc:
+        log.warning("Could not refresh the coin list: %s", exc)
+        return symbols
+    log.info("Coin list refreshed: %d coins", len(fresh))
+    return fresh
+
+
+def run_forever(scanner: Scanner, symbols: list[str], sent: SentSignals, fixed: bool) -> None:
+    config = scanner.config
+    scanner.plugins.notifier.send(f"Scanner started: {len(symbols)} coins, {config.timeframe}")
     last_refresh = time.time()
-    step = INTERVAL_MS[cfg["timeframe"]] // 1000
     while True:
-        next_close = (int(time.time()) // step + 1) * step + SCAN_DELAY_S
-        time.sleep(max(0, next_close - time.time()))
-        if time.time() - last_refresh > 86400:       # refresh the coin list once a day (MEXC refreshes itself)
-            try:
-                if not args.symbols:
-                    symbols, ticks = load_universe(api, cfg)
-                last_refresh = time.time()
-                log.info("Coin list refreshed: %d coins", len(symbols))
-            except Exception as e:
-                log.warning("Could not refresh the coin list: %s", e)
+        sleep_until_next_close(config)
+        if not fixed and time.time() - last_refresh > config.universe_refresh_h * 3600:
+            symbols, last_refresh = refresh_symbols(scanner, symbols), time.time()
         try:
-            scan(api, cache, symbols, ticks, cfg, state, args.dry_run, notifier, mexc)
-        except Exception as e:
-            log.exception("Scan crashed: %s", e)
+            scanner.scan(symbols, sent)
+        except Exception as exc:
+            log.exception("Scan crashed: %s", exc)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    try:
+        config = config_from_env(os.environ, args)
+    except ValidationError as exc:
+        sys.exit(f"Bad setting: {exc}")
+    if needs_telegram(config):
+        sys.exit("Set TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, or use --dry-run")
+    scanner = Scanner(config, Plugins.from_config(config))
+    if args.list_universe:
+        return list_universe(scanner)
+    if args.check:
+        return run_check(scanner, args.check.upper())
+    symbols = pick_symbols(scanner, args.symbols)
+    log.info("Watching %d coins on %s", len(symbols), config.timeframe)
+    sent = SentSignals(config.state_file, persist=not args.dry_run)
+    if args.once:
+        scanner.scan(symbols, sent)
+        return None
+    run_forever(scanner, symbols, sent, fixed=bool(args.symbols))
 
 
 if __name__ == "__main__":
