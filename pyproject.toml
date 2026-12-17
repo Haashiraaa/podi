@@ -16,7 +16,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8",
+    "ruff==0.17.1",
+    "pyright==1.1.414",
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "pytest-xdist==3.8.0",       # `pytest -n auto`: runs the tests on every CPU core
 ]
 
 [tool.setuptools.packages.find]
@@ -26,3 +30,23 @@ include = ["backend*"]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
 pythonpath = ["."]
+
+# backend/src/scanner.py is the original script, kept unchanged as the reference until the
+# plug-in modules replace it (plan phase 2). It is left out of lint and type checks until then.
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["backend/src/scanner.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+ignore = ["B008", "E501"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["backend"]
+
+[tool.pyright]
+include = ["backend", "tests"]
+exclude = ["backend/src/scanner.py", "**/__pycache__"]
+pythonVersion = "3.11"
+typeCheckingMode = "standard"
