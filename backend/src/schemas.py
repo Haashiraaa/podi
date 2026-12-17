@@ -364,3 +364,14 @@ class BarContext:
     dist_s: float
     width: float
     half: bool
+
+
+# --------------------------------------------------------------------------------------
+# Logins
+# --------------------------------------------------------------------------------------
+@dataclass(frozen=True, slots=True)
+class AccessClaims:
+    """What a valid login token says: who, and when it was issued (seconds since the epoch)."""
+
+    user_id: int
+    issued_at: int

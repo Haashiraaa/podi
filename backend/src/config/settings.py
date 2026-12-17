@@ -7,7 +7,9 @@ from functools import lru_cache
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from backend.src.exceptions.errors import DatabaseNotConfigured
+from backend.src.exceptions.errors import ConfigError, DatabaseNotConfigured
+
+MIN_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -20,6 +22,11 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, ge=1)
     db_max_overflow: int = Field(default=10, ge=0)
 
+    jwt_secret: str = ""  # signs login tokens; openssl rand -hex 32
+    jwt_expire_minutes: int = Field(default=7 * 24 * 60, ge=1)  # a login lasts a week
+    cookie_secure: bool = False  # True once the site is served over https
+    cors_origins: list[str] = ["http://localhost:5173"]  # where the web app is served from
+
     def require_database(self) -> str:
         if not self.database_url:
             raise DatabaseNotConfigured(
@@ -27,6 +34,14 @@ class Settings(BaseSettings):
                 "  DATABASE_URL=postgresql+psycopg://podi:PASSWORD@localhost:5432/podi"
             )
         return self.database_url
+
+    def require_jwt_secret(self) -> str:
+        if len(self.jwt_secret) < MIN_SECRET_LENGTH:
+            raise ConfigError(
+                f"JWT_SECRET must be at least {MIN_SECRET_LENGTH} characters. Make one with\n"
+                "  openssl rand -hex 32\nand add it to .env as JWT_SECRET=..."
+            )
+        return self.jwt_secret
 
 
 @lru_cache

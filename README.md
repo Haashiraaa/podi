@@ -56,6 +56,17 @@ connects as an admin instead. See `python -m scripts.setup_db --help`.
 
 With Docker, `docker compose up -d` starts the same Postgres instead (see `compose.yaml`).
 
+## API
+
+```bash
+python -m backend.src.main --reload   # http://127.0.0.1:8000/docs lists every route
+```
+
+It needs `JWT_SECRET` in `.env` (make one with `openssl rand -hex 32`). Accounts live under
+`/api/auth`: `register`, `login`, `logout` and `me`. The web app signs in with an HttpOnly
+cookie and sends `X-Podi-Client: web` on every request; scripts send
+`Authorization: Bearer <token>` instead.
+
 ## Tests
 
 ```bash
@@ -85,6 +96,10 @@ backend/
     exceptions/  errors.py: every custom error
     config/      server settings (settings.py)
     db/          orm/ (base.py, tables.py), session.py, queries.py
+    workers/     scheduler.py: runs every enabled setup when its candle closes
+    api/         routes/ (auth.py), deps.py, session.py, schemas.py (API models)
+    security/    passwords.py (argon2), tokens.py (JWT)
+    main.py      the FastAPI app
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>
 tests/

@@ -1,0 +1,51 @@
+"""The web server: python -m backend.src.main (add --reload while developing)."""
+
+from __future__ import annotations
+
+import sys
+from importlib import metadata
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from backend.src.api.routes import auth
+from backend.src.config import get_settings
+
+
+def version() -> str:
+    """The installed release. A deploy that did not reinstall shows the old number."""
+    try:
+        return metadata.version("podi")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="podi API", version=version())
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=get_settings().cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(auth.router, prefix="/api")
+    app.add_api_route("/api/health", health, methods=["GET"])
+    return app
+
+
+def health() -> dict[str, str]:
+    return {"status": "ok", "version": version()}
+
+
+app = create_app()
+
+
+def serve() -> None:
+    import uvicorn
+
+    uvicorn.run("backend.src.main:app", host="127.0.0.1", port=8000, reload="--reload" in sys.argv)
+
+
+if __name__ == "__main__":
+    serve()
