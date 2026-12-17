@@ -1,10 +1,10 @@
 """Command line for the scanner: Binance USDT-M futures -> Momentum v4 -> Telegram by default.
 
 Usage:
-  python backend/src/scanner.py --list-universe              # how many coins pass each volume filter
-  python backend/src/scanner.py --check SOLUSDT              # recent signals for one coin
-  python backend/src/scanner.py --once --dry-run --top 50    # one scan, print instead of sending
-  python backend/src/scanner.py                              # run forever (needs the Telegram settings)
+  python -m scripts.scanner --list-universe              # how many coins pass each volume filter
+  python -m scripts.scanner --check SOLUSDT              # recent signals for one coin
+  python -m scripts.scanner --once --dry-run --top 50    # one scan, print instead of sending
+  python -m scripts.scanner                              # run forever (needs the Telegram settings)
 
 Settings come from environment variables (see .env.example). The work itself is done by the
 plug-ins in backend/src/ and the engine in backend/src/engine/.

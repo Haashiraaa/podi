@@ -12,6 +12,17 @@ class PodiError(Exception):
 
 
 # --------------------------------------------------------------------------------------
+# Settings
+# --------------------------------------------------------------------------------------
+class ConfigError(PodiError, RuntimeError):
+    """A required server setting is missing or wrong."""
+
+
+class DatabaseNotConfigured(ConfigError):
+    """DATABASE_URL is not set."""
+
+
+# --------------------------------------------------------------------------------------
 # Plug-ins
 # --------------------------------------------------------------------------------------
 class PluginError(PodiError):

@@ -1,0 +1,66 @@
+"""Reads and writes the scanner needs. Callers own the session and commit."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import select, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from backend.src.db.orm.tables import ScanSetup, SignalRow, User
+from backend.src.schemas import ScanConfig, Signal
+
+
+def add_user(session: Session, email: str, password_hash: str, is_admin: bool = False) -> User:
+    user = User(email=email.strip().lower(), password_hash=password_hash, is_admin=is_admin)
+    session.add(user)
+    session.flush()
+    return user
+
+
+def add_setup(session: Session, user_id: int, name: str, config: ScanConfig) -> ScanSetup:
+    setup = ScanSetup(user_id=user_id, name=name, config=config.model_dump(mode="json"))
+    session.add(setup)
+    session.flush()
+    return setup
+
+
+def enabled_setups(session: Session) -> list[ScanSetup]:
+    """Every setup the scheduler should run, oldest first."""
+    query = select(ScanSetup).where(ScanSetup.enabled).order_by(ScanSetup.id)
+    return list(session.scalars(query))
+
+
+def setup_config(setup: ScanSetup) -> ScanConfig:
+    return ScanConfig.model_validate(setup.config)
+
+
+def record_signal(session: Session, setup_id: int, signal: Signal) -> int | None:
+    """Stores a signal once. Returns its id, or None when this candle's signal is already stored."""
+    row = {
+        "setup_id": setup_id,
+        "symbol": signal.symbol,
+        "timeframe": signal.timeframe,
+        "side": int(signal.side),
+        "kind": signal.kind.value,
+        "candle_open_time": signal.candle_open_time,
+        "payload": signal.model_dump(mode="json"),
+    }
+    query = insert(SignalRow).values(row).on_conflict_do_nothing(constraint="uq_signals_setup_candle")
+    return session.scalar(query.returning(SignalRow.id))
+
+
+def mark_sent(session: Session, signal_id: int) -> None:
+    query = update(SignalRow).where(SignalRow.id == signal_id).values(sent_at=datetime.now(UTC))
+    session.execute(query)
+
+
+def recent_signals(session: Session, setup_id: int, limit: int = 50) -> list[SignalRow]:
+    query = (
+        select(SignalRow)
+        .where(SignalRow.setup_id == setup_id)
+        .order_by(SignalRow.created_at.desc(), SignalRow.id.desc())
+        .limit(limit)
+    )
+    return list(session.scalars(query))

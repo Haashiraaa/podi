@@ -5,7 +5,7 @@
 # Writes backend=true|false to $GITHUB_OUTPUT (or stdout when run by hand), with the reason in
 # the log.
 #
-#   backend   runs when the push changes backend/, scripts/, tests/ or pyproject.toml, unless
+#   backend   runs when the push changes backend/, scripts/, tests/, alembic/, alembic.ini or pyproject.toml, unless
 #             the pull request (or, before one is open, the head commit) is titled `docs: ...` /
 #             `docs(scope): ...`. A docs change never needs the tests.
 #   always    runs on "Run workflow" by hand, when CI itself changes (ci.yml or this script),
@@ -53,7 +53,7 @@ fi
 [[ -z "$TITLE" ]] && TITLE=$(head -n1 <<<"${HEAD_MSG:-}")
 echo "Title: ${TITLE:-(none)}"
 
-if grep -qE '^(backend|scripts|tests)/|^pyproject\.toml$' <<<"$FILES"; then
+if grep -qE '^(backend|scripts|tests|alembic)/|^(pyproject\.toml|alembic\.ini)$' <<<"$FILES"; then
   if grep -qE '^docs(\([^)]*\))?!?:' <<<"$TITLE"; then
     echo "backend: skipped, the title is docs."
     out backend=false

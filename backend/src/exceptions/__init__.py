@@ -1,6 +1,8 @@
 """Custom errors, all defined in errors.py."""
 
 from backend.src.exceptions.errors import (
+    ConfigError,
+    DatabaseNotConfigured,
     LocationBlocked,
     NotifierError,
     NotifierNotConfigured,
@@ -13,6 +15,8 @@ from backend.src.exceptions.errors import (
 )
 
 __all__ = [
+    "ConfigError",
+    "DatabaseNotConfigured",
     "LocationBlocked",
     "NotifierError",
     "NotifierNotConfigured",
