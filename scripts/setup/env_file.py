@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from dotenv import dotenv_values
+from haashi.utility import FileHandler
 
 ENV_FILE = Path(".env")
 
@@ -34,6 +35,7 @@ def write_at_top(env_file: Path, title: str, values: dict[str, str]) -> None:
     old = env_file.read_text().splitlines() if env_file.exists() else []
     kept = [line for line in old if line.split("=", 1)[0].strip() not in values]
     block = [f"# {title}", *(f"{key}={value}" for key, value in values.items()), ""]
-    env_file.write_text("\n".join(block + kept) + "\n")
+    # atomic (haashi): a crash mid-write keeps the old .env, passwords and keys intact
+    FileHandler().save_txt("\n".join(block + kept) + "\n", env_file)
     os.environ.update(values)
     print(f"wrote {', '.join(values)} to the top of {env_file}")

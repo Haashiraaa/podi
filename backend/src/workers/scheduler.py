@@ -21,6 +21,7 @@ from backend.src.db import queries
 from backend.src.db.orm.tables import ScanSetup
 from backend.src.db.session import create_session
 from backend.src.engine import DbSentSignals, Plugins, Scanner
+from backend.src.error_log import record_error
 from backend.src.exceptions.errors import EncryptionError
 from backend.src.notifiers.channels import channel_choice
 from backend.src.schemas import SCAN_SECONDS, ScanConfig
@@ -100,11 +101,21 @@ class Scheduler:
             self.runners[row.id] = runner
         return runner
 
+    def safe_runner(self, row: SetupRow) -> Runner | None:
+        """The setup's runner, or None when its plug-ins can't be built (logged and saved),
+        so one broken setup never stops the others."""
+        try:
+            return self.runner_for(row)
+        except Exception as exc:
+            log.exception("setup %s: can't be built, skipped", row.id)
+            record_error(exc, f"scheduler: setup {row.id} build")
+            return None
+
     def tick(self, tick: int) -> int:
         """Scans every setup whose candle closed at this tick. Returns how many ran."""
         rows = self.load_setups()
-        self.runners = {r.id: self.runner_for(r) for r in rows}
-        due = [self.runners[r.id] for r in rows if closes_at(r.config.timeframe, tick)]
+        self.runners = {r.id: runner for r in rows if (runner := self.safe_runner(r))}
+        due = [self.runners[r.id] for r in rows if r.id in self.runners and closes_at(r.config.timeframe, tick)]
         for runner in due:
             self.run(runner, deadline=tick + SCAN_SECONDS[runner.config.timeframe])
         return len(due)
@@ -115,8 +126,9 @@ class Scheduler:
         try:
             self.refresh(runner)
             runner.scanner.scan(runner.symbols, DbSentSignals(self.sessions, runner.setup_id), deadline)
-        except Exception:
+        except Exception as exc:
             log.exception("setup %s: scan failed", runner.setup_id)
+            record_error(exc, f"scheduler: setup {runner.setup_id} scan")
 
     def refresh(self, runner: Runner) -> None:
         """Reloads the coin list when it is older than the setup allows."""

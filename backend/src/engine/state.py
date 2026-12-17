@@ -7,11 +7,11 @@ table for the scheduler, where every signal is kept with its sent time.
 from __future__ import annotations
 
 import json
-import os
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from pathlib import Path
 
+from haashi.utility import FileHandler
 from sqlalchemy.orm import Session
 
 from backend.src.schemas import Signal
@@ -54,12 +54,9 @@ class SentSignals(SentStore):
             self.last[signal.symbol] = signal.candle_open_time
 
     def save(self) -> None:
-        """Writes to a temporary file first, so a crash never leaves half a file."""
-        if not self.persist:
-            return
-        tmp = self.path.with_name(self.path.name + ".tmp")
-        tmp.write_text(json.dumps(self.last))
-        os.replace(tmp, self.path)
+        """An atomic write (haashi): a crash never leaves half a file."""
+        if self.persist:
+            FileHandler().save_txt(json.dumps(self.last), self.path)
 
 
 class DbSentSignals(SentStore):

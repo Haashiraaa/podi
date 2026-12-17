@@ -14,6 +14,7 @@ from backend.src.engine import Scanner
 from backend.src.notifiers.channels import seal, split_settings
 from backend.src.schemas import ScanConfig
 from backend.src.security.crypto import Crypto
+from backend.src.workers import scheduler as scheduler_module
 from backend.src.workers.scheduler import Scheduler, closes_at, current_tick
 from tests.backend.engine.fakes import RECORDED, Inbox, plugins, replay_clock
 
@@ -111,3 +112,28 @@ def test_a_channel_that_cannot_be_decrypted_is_skipped(db: Session) -> None:
     setup.channel_id = channel.id
     db.commit()
     assert Scheduler(sessions=lambda: db).load_setups() == []
+
+
+def no_network() -> list[str]:
+    raise RuntimeError("no network")
+
+
+def test_failures_are_saved_and_never_stop_the_others(db: Session, built: Built, monkeypatch: pytest.MonkeyPatch) -> None:
+    saved: list[str] = []
+    monkeypatch.setattr(scheduler_module, "record_error", lambda exc, context: saved.append(context))
+    unbuildable, failing, good = add(db, "unbuildable"), add(db, "failing"), add(db, "good")
+
+    def build(config: ScanConfig) -> Scanner:
+        if config.workers == 3:
+            raise RuntimeError("bad plug-in")
+        scanner = built(config)
+        if config.workers == 4:
+            scanner.universe = no_network  # type: ignore[method-assign]
+        return scanner
+
+    for setup, workers in ((unbuildable, 3), (failing, 4)):
+        db.get_one(ScanSetup, setup.id).config = ScanConfig(workers=workers).model_dump(mode="json")
+    db.commit()
+    assert Scheduler(sessions=lambda: db, build=build).tick(HALF_HOUR) == 2
+    assert saved == [f"scheduler: setup {unbuildable.id} build", f"scheduler: setup {failing.id} scan"]
+    assert queries.recent_signals(db, good.id)
