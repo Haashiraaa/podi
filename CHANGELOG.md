@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.8.0](https://github.com/Haashiraaa/podi/compare/podi-v0.7.0...podi-v0.8.0) (2026-12-17)
+
+
+### Features
+
+* **api:** rate limits on login and sign-up ([#27](https://github.com/Haashiraaa/podi/issues/27)) ([5a0786f](https://github.com/Haashiraaa/podi/commit/5a0786f766745cc91f504a4a7f13d7d5e3783bc5))
+
 ## [0.7.0](https://github.com/Haashiraaa/podi/compare/podi-v0.6.0...podi-v0.7.0) (2026-12-17)
 
 
