@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.7.0](https://github.com/Haashiraaa/podi/compare/podi-v0.6.0...podi-v0.7.0) (2026-12-17)
+
+
+### Features
+
+* **api:** setups, encrypted notifier channels and script folders ([#25](https://github.com/Haashiraaa/podi/issues/25)) ([4529a73](https://github.com/Haashiraaa/podi/commit/4529a73f4a92fbdb65df09fc488477142da2ee20))
+
 ## [0.6.0](https://github.com/Haashiraaa/podi/compare/podi-v0.5.0...podi-v0.6.0) (2026-12-17)
 
 
