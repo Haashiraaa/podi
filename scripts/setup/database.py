@@ -5,40 +5,39 @@ environment or .env. When either is missing, the script writes it at the top of 
 (users podi and podi_test, each with its own password from `openssl rand`, on localhost:5432).
 Pick one database with --main or --test; with neither, both are used.
 
-    python -m scripts.setup_db --sudo --migrate     # first time on Linux: user, databases, tables
-    python -m scripts.setup_db                      # create both (skips any that exist)
-    python -m scripts.setup_db --test               # create only the test database
-    python -m scripts.setup_db --drop --test        # drop only the test database
-    python -m scripts.setup_db --reset              # drop both, then create both
-    python -m scripts.setup_db --reset --main --migrate   # fresh main database with every table
+    python -m scripts.setup.database --sudo --migrate     # first time on Linux: user, databases, tables
+    python -m scripts.setup.database                      # create both (skips any that exist)
+    python -m scripts.setup.database --test               # create only the test database
+    python -m scripts.setup.database --drop --test        # drop only the test database
+    python -m scripts.setup.database --reset              # drop both, then create both
+    python -m scripts.setup.database --reset --main --migrate   # fresh main database with every table
 
 Dropping the main database asks you to type its name first (or pass --yes): it deletes all data.
 
 The user in the URLs must be allowed to create databases. If it does not exist yet, --sudo
 creates it through `sudo -u postgres psql` (Linux), or --admin-url connects as an admin:
 
-    python -m scripts.setup_db --admin-url postgresql+psycopg://postgres:PASSWORD@localhost/postgres
+    python -m scripts.setup.database --admin-url postgresql+psycopg://postgres:PASSWORD@localhost/postgres
 """
 
 from __future__ import annotations
 
 import argparse
 import os
-import secrets
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from dotenv import dotenv_values
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
+from scripts.setup.env_file import ENV_FILE, new_secret, saved_values, write_at_top
+
 Ask = Callable[[str], str]
 
-ENV_FILE = Path(".env")
 # variable -> the database name, which is also its own user: each database has its own password
 URL_KEYS = {"DATABASE_URL": "podi", "TEST_DATABASE_URL": "podi_test"}
 PASSWORD_BYTES = 24  # 48 hex characters, safe in a URL without escaping
@@ -164,19 +163,13 @@ def migrate(target: Target) -> int:
 
 def current_urls(env_file: Path) -> dict[str, str]:
     """The URL variables that are set, from the environment first, then .env."""
-    saved = dotenv_values(env_file) if env_file.exists() else {}
+    saved = saved_values(env_file)
     found = {key: os.environ.get(key) or saved.get(key) or "" for key in URL_KEYS}
     return {key: value for key, value in found.items() if value}
 
 
 def new_password() -> str:
-    """A random password from openssl (Python's own generator if openssl is not installed)."""
-    try:
-        out = subprocess.run(["openssl", "rand", "-hex", str(PASSWORD_BYTES)],
-                             capture_output=True, text=True, check=True)
-    except (OSError, subprocess.CalledProcessError):
-        return secrets.token_hex(PASSWORD_BYTES)
-    return out.stdout.strip()
+    return new_secret(PASSWORD_BYTES)
 
 
 def new_urls(known: dict[str, str]) -> dict[str, str]:
@@ -191,14 +184,8 @@ def new_urls(known: dict[str, str]) -> dict[str, str]:
 def write_env_urls(env_file: Path) -> None:
     """Puts any missing URL at the top of .env, replacing empty `KEY=` lines."""
     missing = new_urls(current_urls(env_file))
-    if not missing:
-        return
-    old = env_file.read_text().splitlines() if env_file.exists() else []
-    kept = [line for line in old if line.strip() not in {f"{k}=" for k in missing}]
-    block = ["# Postgres, written by scripts/setup_db.py", *(f"{k}={v}" for k, v in missing.items()), ""]
-    env_file.write_text("\n".join(block + kept) + "\n")
-    os.environ.update(missing)
-    print(f"wrote {', '.join(missing)} to the top of {env_file}")
+    if missing:
+        write_at_top(env_file, "Postgres, written by scripts/setup/database.py", missing)
 
 
 def role_sql(url: URL) -> str:

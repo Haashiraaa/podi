@@ -12,7 +12,7 @@ from abc import ABC
 from collections.abc import Mapping
 from typing import Any, ClassVar, Self
 
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 
 from backend.src.exceptions.errors import PluginDefinitionError, UnknownPlugin
 from backend.src.schemas import NoSettings, PluginChoice
@@ -52,6 +52,12 @@ class Plugin(ABC):
     @classmethod
     def names(cls) -> list[str]:
         return sorted(cls.registry)
+
+    @classmethod
+    def secret_settings(cls) -> set[str]:
+        """Settings typed SecretStr (bot tokens and the like): stored encrypted, never shown."""
+        fields = cls.settings_model.model_fields
+        return {name for name, f in fields.items() if f.annotation is SecretStr}
 
     @classmethod
     def from_choice(cls, choice: PluginChoice) -> Self:

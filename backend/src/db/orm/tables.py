@@ -15,6 +15,7 @@ from sqlalchemy import (
     Index,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
     false,
     func,
@@ -48,6 +49,28 @@ class User(Base):
     created_at: Mapped[datetime] = created_column()
 
     setups: Mapped[list[ScanSetup]] = relationship(back_populates="user", passive_deletes=True)
+    channels: Mapped[list[NotifierChannel]] = relationship(back_populates="user", passive_deletes=True)
+
+
+class NotifierChannel(Base):
+    """Where one user's signals go: a notifier plug-in with its settings. Secret settings
+    (bot tokens) are kept apart, encrypted, as one Fernet token of their JSON."""
+
+    __tablename__ = "notifier_channels"
+    __table_args__ = (UniqueConstraint("user_id", "name"),)
+
+    id: Mapped[int] = id_column()
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(50))  # the notifier plug-in's name, e.g. telegram
+    settings: Mapped[dict[str, Any]] = mapped_column(JSONB)  # everything but the secrets
+    secrets: Mapped[str] = mapped_column(Text)  # encrypted JSON (security/crypto.py)
+    created_at: Mapped[datetime] = created_column()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    user: Mapped[User] = relationship(back_populates="channels")
 
 
 class ScanSetup(Base):
@@ -61,12 +84,17 @@ class ScanSetup(Base):
     name: Mapped[str] = mapped_column(String(100))
     enabled: Mapped[bool] = mapped_column(Boolean, server_default=true())
     config: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # when set, signals go to this channel instead of config's notifier; a used channel can't be deleted
+    channel_id: Mapped[int | None] = mapped_column(
+        ForeignKey("notifier_channels.id", ondelete="RESTRICT"), index=True
+    )
     created_at: Mapped[datetime] = created_column()
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
 
     user: Mapped[User] = relationship(back_populates="setups")
+    channel: Mapped[NotifierChannel | None] = relationship()
 
 
 class SignalRow(Base):

@@ -1,10 +1,10 @@
-"""setup_jwt writes a fresh secret into .env, and keeps an existing one unless told."""
+"""scripts/setup/jwt_secret.py writes a fresh secret into .env, and keeps an existing one unless told."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from scripts import setup_jwt
+from scripts.setup import jwt_secret as setup_jwt
 
 
 def secret_lines(env: Path) -> list[str]:

@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+
+from backend.src.schemas import ScanConfig
 
 MIN_PASSWORD = 8
 MAX_PASSWORD = 128  # argon2 is slow on purpose; a cap stops huge passwords from tying it up
@@ -43,3 +46,91 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     user: UserOut
+
+
+class SetupIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    enabled: bool = True
+    config: ScanConfig = Field(default_factory=ScanConfig)
+    channel_id: int | None = None  # one of your channels; it replaces config's notifier
+
+
+class SetupPatch(BaseModel):
+    """Only the fields sent change. A new config replaces the old one whole."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    enabled: bool | None = None
+    config: ScanConfig | None = None
+    channel_id: int | None = None  # send 0 to stop using a channel
+
+
+class SetupOut(BaseModel):
+    """config is the stored setup without secret settings (see api/plugin_configs.py)."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    enabled: bool
+    config: dict[str, Any]
+    channel_id: int | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class SignalOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    symbol: str
+    timeframe: str
+    side: int  # 1 long, -1 short
+    kind: str
+    candle_open_time: int  # ms since the epoch
+    payload: dict[str, Any]  # the whole signal: entry, stop, targets, notes
+    created_at: datetime
+    sent_at: datetime | None
+
+
+class PluginOut(BaseModel):
+    """One plug-in a setup can pick, with the JSON schema of its settings."""
+
+    name: str
+    settings_schema: dict[str, Any]
+
+
+class ChannelIn(BaseModel):
+    """settings may hold secrets (a Telegram bot_token): they are stored encrypted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    kind: str = Field(min_length=1, max_length=50)  # a notifier plug-in, e.g. telegram
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChannelPatch(BaseModel):
+    """settings sent are merged into the stored ones; a secret left out keeps its old value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    settings: dict[str, Any] | None = None
+
+
+class ChannelOut(BaseModel):
+    id: int
+    name: str
+    kind: str
+    settings: dict[str, Any]  # without secrets
+    secrets_set: list[str]  # which secrets are stored, never their values
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelTestOut(BaseModel):
+    sent: bool

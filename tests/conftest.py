@@ -18,7 +18,9 @@ from collections.abc import Callable, Iterator
 import numpy as np
 import pandas as pd
 import pytest
+from cryptography.fernet import Fernet
 from dotenv import dotenv_values
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
@@ -58,6 +60,7 @@ def point_app_at_test_database() -> str | None:
 
 CONFIG_ERROR = point_app_at_test_database()
 os.environ["JWT_SECRET"] = "tests-only-" + "x" * 32  # never the real one
+os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # never the real one
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -146,3 +149,18 @@ def db(engine: Engine) -> Iterator[Session]:
         yield session
         session.close()
         outer.rollback()
+
+
+@pytest.fixture
+def client(db: Session) -> Iterator[TestClient]:
+    """A test client of the API whose requests use the test's own database session."""
+    from backend.src.db.session import get_db
+    from backend.src.main import app
+
+    def same_session() -> Iterator[Session]:
+        yield db
+
+    app.dependency_overrides[get_db] = same_session
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()

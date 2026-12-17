@@ -18,8 +18,11 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from backend.src.db import queries
+from backend.src.db.orm.tables import ScanSetup
 from backend.src.db.session import create_session
 from backend.src.engine import DbSentSignals, Plugins, Scanner
+from backend.src.exceptions.errors import EncryptionError
+from backend.src.notifiers.channels import channel_choice
 from backend.src.schemas import SCAN_SECONDS, ScanConfig
 
 TICK_S = min(SCAN_SECONDS.values())  # every scan timeframe closes on a 15 minute mark
@@ -76,15 +79,18 @@ class Scheduler:
     def load_setups(self) -> list[SetupRow]:
         """Enabled setups with a valid config. A broken one is logged and skipped."""
         with self.sessions() as session:
-            rows = queries.enabled_setups(session)
-            return [row for setup in rows if (row := self.parse(setup.id, setup.config))]
+            return [row for setup in queries.enabled_setups(session) if (row := self.parse(setup))]
 
-    def parse(self, setup_id: int, raw: dict[str, object]) -> SetupRow | None:
+    def parse(self, setup: ScanSetup) -> SetupRow | None:
+        """The setup's config, with its channel (secrets decrypted) as the notifier."""
         try:
-            return SetupRow(setup_id, ScanConfig.model_validate(raw))
-        except ValidationError as exc:
-            log.error("setup %s has a broken config, skipped: %s", setup_id, exc)
+            config = ScanConfig.model_validate(setup.config)
+            if setup.channel is not None:
+                config = config.model_copy(update={"notifier": channel_choice(setup.channel)})
+        except (ValidationError, EncryptionError) as exc:
+            log.error("setup %s can't run, skipped: %s", setup.id, exc)
             return None
+        return SetupRow(setup.id, config)
 
     def runner_for(self, row: SetupRow) -> Runner:
         """The cached runner, rebuilt when the setup's config changed."""

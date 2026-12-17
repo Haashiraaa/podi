@@ -5,12 +5,15 @@ from __future__ import annotations
 from typing import cast
 
 import pytest
+from cryptography.fernet import Fernet
 from sqlalchemy.orm import Session
 
 from backend.src.db import queries
 from backend.src.db.orm.tables import ScanSetup
 from backend.src.engine import Scanner
+from backend.src.notifiers.channels import seal, split_settings
 from backend.src.schemas import ScanConfig
+from backend.src.security.crypto import Crypto
 from backend.src.workers.scheduler import Scheduler, closes_at, current_tick
 from tests.backend.engine.fakes import RECORDED, Inbox, plugins
 
@@ -88,3 +91,22 @@ def test_edited_setup_gets_a_new_scanner_and_broken_ones_are_skipped(db: Session
     db.commit()
     scheduler.tick(HALF_HOUR)
     assert len(built.scanners) == 2 and scheduler.runners[setup.id].scanner.config.workers == 2
+
+
+def test_a_setup_with_a_channel_sends_through_it(db: Session) -> None:
+    setup = add(db)
+    public, secret = split_settings("telegram", {"bot_token": "123:secret", "chat_id": "42"})
+    channel = queries.add_channel(db, setup.user_id, "bot", "telegram", public, seal(secret))
+    setup.channel_id = channel.id
+    db.commit()
+    [row] = Scheduler(sessions=lambda: db).load_setups()
+    assert row.config.notifier.name == "telegram"
+    assert row.config.notifier.settings == {"bot_token": "123:secret", "chat_id": "42"}
+
+
+def test_a_channel_that_cannot_be_decrypted_is_skipped(db: Session) -> None:
+    setup = add(db)
+    channel = queries.add_channel(db, setup.user_id, "bot", "telegram", {}, Crypto(Fernet.generate_key().decode()).encrypt("{}"))
+    setup.channel_id = channel.id
+    db.commit()
+    assert Scheduler(sessions=lambda: db).load_setups() == []

@@ -8,7 +8,7 @@ from importlib import metadata
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from backend.src.api.routes import auth
+from backend.src.api.routes import auth, channels, plugins, setups
 from backend.src.config import get_settings
 
 
@@ -29,7 +29,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    app.include_router(auth.router, prefix="/api")
+    for router in (auth.router, setups.router, channels.router, plugins.router):
+        app.include_router(router, prefix="/api")
     app.add_api_route("/api/health", health, methods=["GET"])
     return app
 
