@@ -4,8 +4,8 @@ A crypto signal scanner that is being turned into a backend service with plug-in
 strategies, data sources, coin filters, enrichers and alert channels.
 
 Today it holds the original Momentum Strategy v4 scanner (Binance USDT futures to Telegram)
-at `backend/src/scanner.py`, unchanged. The plan is to split it into the `podi` package
-step by step, with tests proving the signals stay identical.
+at `backend/src/scanner.py`, unchanged. The plan is to split it into modules under
+`backend/src/` step by step, with tests proving the signals stay identical.
 
 ## Setup
 
@@ -46,7 +46,7 @@ The tests run offline on generated candles; they need no internet or Binance acc
 backend/
   src/
     scanner.py   original scanner, kept as the reference until the refactor is done
-    podi/        the new package
+                 the plug-in modules (strategies/, sources/, notifiers/ ...) go here
 tests/
   backend/       offline tests, laid out like the plug-ins
     strategies/momentum_v4/
@@ -56,6 +56,6 @@ tests/
     notifiers/telegram/
 ```
 
-Backend tests mirror the plug-in folders: a test for `podi/notifiers/discord.py` goes in
+Backend tests mirror the plug-in folders: a test for `backend/src/notifiers/discord.py` goes in
 `tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/backend/conftest.py`.
 Frontend tests will go in `tests/frontend/`.
