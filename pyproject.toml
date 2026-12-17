@@ -41,7 +41,7 @@ target-version = "py311"
 extend-exclude = ["backend/src/scanner.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915", "ANN"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915", "ANN", "FA"]
 ignore = ["B008", "E501"]
 # every function has type annotations (ANN); scanner.py is excluded above until it is replaced
 
@@ -55,6 +55,11 @@ max-statements = 25
 
 [tool.ruff.lint.isort]
 known-first-party = ["backend"]
+# every module starts with this import (I002); __init__ files are exempt below
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/__init__.py" = ["I002"]
 
 [tool.pyright]
 include = ["backend", "scripts", "tests"]

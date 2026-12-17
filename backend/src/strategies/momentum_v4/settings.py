@@ -1,4 +1,5 @@
 """Momentum v4 settings. The model and its defaults are MomentumV4Settings in backend/src/schemas.py."""
+from __future__ import annotations
 
 from backend.src.schemas import MomentumV4Settings
 

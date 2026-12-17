@@ -27,6 +27,8 @@ Usage examples:
 All strategy settings are in CFG below and mirror the Pine inputs.
 """
 
+from __future__ import annotations
+
 import argparse
 import json
 import logging

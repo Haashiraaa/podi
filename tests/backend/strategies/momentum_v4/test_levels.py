@@ -1,4 +1,5 @@
 """Momentum v4 strategy: swing points and support / resistance levels."""
+from __future__ import annotations
 
 import numpy as np
 import pandas as pd

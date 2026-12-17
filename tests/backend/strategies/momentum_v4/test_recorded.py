@@ -3,6 +3,7 @@
 Each file holds the candles and the signals the original scanner gave on them. If a single
 signal, price or end state changes, this test fails. It skips when no files are saved yet.
 """
+from __future__ import annotations
 
 import json
 import math

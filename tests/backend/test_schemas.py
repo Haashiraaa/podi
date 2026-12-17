@@ -1,4 +1,5 @@
 """Shared models in backend/src/schemas.py."""
+from __future__ import annotations
 
 import pytest
 from pydantic import ValidationError

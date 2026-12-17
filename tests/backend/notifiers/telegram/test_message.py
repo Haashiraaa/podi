@@ -1,4 +1,5 @@
 """Telegram alert channel: message text."""
+from __future__ import annotations
 
 from backend.src import scanner
 

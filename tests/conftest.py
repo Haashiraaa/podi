@@ -7,6 +7,7 @@
 Until the refactor lands they exercise the reference scanner (backend/src/scanner.py);
 each test moves to the matching module in backend/src as that module is built.
 """
+from __future__ import annotations
 
 from collections.abc import Callable
 

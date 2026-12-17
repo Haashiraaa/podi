@@ -1,4 +1,5 @@
 """Momentum v4 strategy: signals and state from candles."""
+from __future__ import annotations
 
 import math
 

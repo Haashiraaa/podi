@@ -1,4 +1,5 @@
 """scripts/save_fixtures.py, with Binance replaced by generated candles."""
+from __future__ import annotations
 
 import json
 from collections.abc import Callable

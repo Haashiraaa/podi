@@ -2,6 +2,7 @@
 
 The order of operations on each bar follows the Pine script, so the signals match it.
 """
+from __future__ import annotations
 
 import math
 

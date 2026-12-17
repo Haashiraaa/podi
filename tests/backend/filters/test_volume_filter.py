@@ -1,4 +1,5 @@
 """Coin filter: volume, daily range, listing age and top N."""
+from __future__ import annotations
 
 from backend.src import scanner
 

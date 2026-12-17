@@ -1,5 +1,6 @@
 """Indicators for Momentum v4, computed the way Pine does (Wilder RMA, EMA seeded with an SMA),
 plus the swing points used for support and resistance."""
+from __future__ import annotations
 
 import numpy as np
 import pandas as pd
