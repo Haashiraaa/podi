@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.1.2](https://github.com/Haashiraaa/podi/compare/podi-v0.1.1...podi-v0.1.2) (2026-12-17)
+
+
+### Refactoring
+
+* add plug-in base classes and the shared signal format ([#7](https://github.com/Haashiraaa/podi/issues/7)) ([a9199d6](https://github.com/Haashiraaa/podi/commit/a9199d6f43a70ab47a854e3d91c67d71e3523eca))
+
 ## [0.1.1](https://github.com/Haashiraaa/podi/compare/podi-v0.1.0...podi-v0.1.1) (2026-12-17)
 
 
