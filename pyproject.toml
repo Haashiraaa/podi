@@ -25,4 +25,5 @@ include = ["podi*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--import-mode=importlib"
 pythonpath = ["backend/src"]
