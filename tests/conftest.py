@@ -57,6 +57,7 @@ def point_app_at_test_database() -> str | None:
 
 
 CONFIG_ERROR = point_app_at_test_database()
+os.environ["JWT_SECRET"] = "tests-only-" + "x" * 32  # never the real one
 
 
 def pytest_configure(config: pytest.Config) -> None:
