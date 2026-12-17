@@ -36,21 +36,22 @@ needs to run from a server in another country.
 Postgres 16 with SQLAlchemy models (`backend/src/db/orm/tables.py`) and Alembic migrations
 (`alembic/versions/`). The scanner command does not need it yet.
 
-Install Postgres on your machine (Arch: `sudo pacman -S postgresql`, then
+Install Postgres on your machine (Arch: `yay -S postgresql`, then
 `sudo -u postgres initdb -D /var/lib/postgres/data` and `sudo systemctl enable --now postgresql`),
-put `DATABASE_URL` and `TEST_DATABASE_URL` in `.env` (see `.env.example`), then:
+then:
 
 ```bash
-sudo -u postgres createuser --createdb --pwprompt podi   # once; the password from your URLs
-python -m scripts.setup_db --migrate          # create both databases and every table
+python -m scripts.setup_db --sudo --migrate   # first time: URLs into .env, user, databases, tables
 python -m scripts.setup_db --reset --test     # fresh test database
 python -m scripts.setup_db --drop --main      # asks you to type the name first
 alembic revision --autogenerate -m "what changed"   # after editing tables.py
 ```
 
+When `DATABASE_URL` or `TEST_DATABASE_URL` is missing, the script writes it at the top of `.env`
+(user `podi` with a random password). `--sudo` creates that user through `sudo -u postgres psql`.
 `--main` or `--test` picks one database (both when neither is given); `--drop` drops,
-`--reset` drops and creates, and with no action flag it creates. `--admin-url` lets the script
-create the `podi` user itself. See `python -m scripts.setup_db --help`.
+`--reset` drops and creates, and with no action flag it creates. Without sudo, `--admin-url`
+connects as an admin instead. See `python -m scripts.setup_db --help`.
 
 With Docker, `docker compose up -d` starts the same Postgres instead (see `compose.yaml`).
 
