@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.6.0](https://github.com/Haashiraaa/podi/compare/podi-v0.5.0...podi-v0.6.0) (2026-12-17)
+
+
+### Features
+
+* **api:** FastAPI app with sign-up, login, logout and /me ([#23](https://github.com/Haashiraaa/podi/issues/23)) ([233e46a](https://github.com/Haashiraaa/podi/commit/233e46afa367cff6ae3e5c323d5641035f12da4c))
+
 ## [0.5.0](https://github.com/Haashiraaa/podi/compare/podi-v0.4.0...podi-v0.5.0) (2026-12-17)
 
 
