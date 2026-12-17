@@ -48,7 +48,8 @@ alembic revision --autogenerate -m "what changed"   # after editing tables.py
 ```
 
 When `DATABASE_URL` or `TEST_DATABASE_URL` is missing, the script writes it at the top of `.env`
-(user `podi` with a random password). `--sudo` creates that user through `sudo -u postgres psql`.
+(users `podi` and `podi_test`, each with its own password from `openssl rand`). `--sudo` creates
+both users through `sudo -u postgres psql`.
 `--main` or `--test` picks one database (both when neither is given); `--drop` drops,
 `--reset` drops and creates, and with no action flag it creates. Without sudo, `--admin-url`
 connects as an admin instead. See `python -m scripts.setup_db --help`.
