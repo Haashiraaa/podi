@@ -6,9 +6,9 @@ Models made for the HTTP API live in backend/src/api/schemas.py instead.
 import math
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
-from typing import Literal
+from typing import Any, Literal, TypedDict
 
-import numpy as np
+from numpy.typing import NDArray
 from pydantic import BaseModel, ConfigDict, Field
 
 
@@ -47,6 +47,72 @@ class RegimeSource(StrEnum):
 
 
 Timeframe = Literal["15m", "30m", "1h", "4h"]
+
+# --------------------------------------------------------------------------------------
+# Type aliases
+# --------------------------------------------------------------------------------------
+Array = NDArray[Any]
+"""A numpy array of per-bar values."""
+
+SettingsDict = dict[str, Any]
+"""Settings as a plain dict keyed by the Pine input names (MomentumV4Settings().model_dump())."""
+
+Levels = tuple[Array, Array, Array, Array]
+"""Swing highs, their confirm times, swing lows, their confirm times."""
+
+
+class Indicators(TypedDict):
+    """Per-bar indicator series for one timeframe."""
+
+    o: Array
+    h: Array
+    l: Array  # noqa: E741  (low; the short key matches the other price keys)
+    c: Array
+    atr: Array
+    sma: Array
+    ema: Array
+    adx: Array
+    chop: Array
+    raw: Array
+
+
+class SignalEvent(TypedDict):
+    """One signal, as the strategy returns it."""
+
+    i: int
+    ot: int
+    dir: int
+    entry: float
+    sl: float
+    tp1: float
+    tp2: float
+    half: bool
+    kind: str
+    eff: int
+    h_reg: int
+    h1_reg: int
+    width: float
+    dist_r: float
+    dist_s: float
+
+
+class MomentumResult(TypedDict):
+    """Every signal in the window, plus the state on the last bar."""
+
+    events: list[SignalEvent]
+    n: int
+    eff_reg: int
+    chart_reg: int
+    htf_reg: int
+    h1_reg: int
+    adx: float
+    chop: float
+    squeeze_lock: bool
+    dist_r: float
+    dist_s: float
+    trade_dir: int
+    trade_dist: float
+    in_zone: bool
 
 
 # --------------------------------------------------------------------------------------
@@ -115,25 +181,25 @@ class MomentumV4Settings(BaseModel):
 class MomentumSeries:
     """Per-bar values for the base timeframe, computed once before the bar loop."""
 
-    o: np.ndarray
-    h: np.ndarray
-    lo: np.ndarray
-    c: np.ndarray
-    atr: np.ndarray
-    adx: np.ndarray
-    chop: np.ndarray
-    ot: np.ndarray
-    ct: np.ndarray
-    chart_reg: np.ndarray
-    h_reg: np.ndarray
-    h1_reg: np.ndarray
-    eff: np.ndarray
-    sq_lock: np.ndarray
-    bull: np.ndarray
-    bear: np.ndarray
-    buy_trig: np.ndarray
-    sell_trig: np.ndarray
-    not_stretched: np.ndarray
+    o: Array
+    h: Array
+    lo: Array
+    c: Array
+    atr: Array
+    adx: Array
+    chop: Array
+    ot: Array
+    ct: Array
+    chart_reg: Array
+    h_reg: Array
+    h1_reg: Array
+    eff: Array
+    sq_lock: Array
+    bull: Array
+    bear: Array
+    buy_trig: Array
+    sell_trig: Array
+    not_stretched: Array
 
 
 @dataclass

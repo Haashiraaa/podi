@@ -7,6 +7,7 @@ signal, price or end state changes, this test fails. It skips when no files are 
 import json
 import math
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 import pytest
@@ -18,14 +19,14 @@ FILES = sorted(FIXTURES.glob("*.json"))
 COLUMNS = ["ot", "open", "high", "low", "close", "ct"]
 
 
-def frame(rows):
+def frame(rows: list[list[float]]) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=COLUMNS)
     df["ot"] = df["ot"].astype("int64")
     df["ct"] = df["ct"].astype("int64")
     return df
 
 
-def same(a, b):
+def same(a: Any, b: Any) -> bool:  # noqa: ANN401  (compares any JSON-like value)
     """Equal, treating NaN as None and allowing float rounding in the last bits."""
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(same(a[k], b[k]) for k in a)
@@ -43,7 +44,7 @@ def same(a, b):
 
 @pytest.mark.skipif(not FILES, reason="no recorded candles yet: run python -m scripts.save_fixtures")
 @pytest.mark.parametrize("path", FILES, ids=[p.stem for p in FILES])
-def test_recorded_signals_do_not_change(path):
+def test_recorded_signals_do_not_change(path: Path) -> None:
     data = json.loads(path.read_text())
     candles = data["candles"]
     result = momentum_v4.analyze(frame(candles["base"]), frame(candles["regime"]),

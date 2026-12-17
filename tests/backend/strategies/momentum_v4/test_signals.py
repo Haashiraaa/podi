@@ -2,10 +2,12 @@
 
 import math
 
+import pandas as pd
+
 from backend.src.strategies import momentum_v4
 
 
-def test_analyze_runs_and_reports_state(frames):
+def test_analyze_runs_and_reports_state(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
     res = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))
     assert res["n"] == len(df30)
@@ -14,7 +16,7 @@ def test_analyze_runs_and_reports_state(frames):
     assert isinstance(res["squeeze_lock"], bool)
 
 
-def test_signal_levels_follow_risk_rules(frames):
+def test_signal_levels_follow_risk_rules(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
     cfg = dict(momentum_v4.DEFAULTS)
     res = momentum_v4.analyze(df30, df4h, df1h, cfg)
@@ -29,7 +31,7 @@ def test_signal_levels_follow_risk_rules(frames):
         assert ev["kind"] in ("trend", "range")
 
 
-def test_analyze_is_deterministic(frames):
+def test_analyze_is_deterministic(frames: tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]) -> None:
     df30, df4h, df1h = frames
     a = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))
     b = momentum_v4.analyze(df30, df4h, df1h, dict(momentum_v4.DEFAULTS))

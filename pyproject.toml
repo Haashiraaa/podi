@@ -41,8 +41,9 @@ target-version = "py311"
 extend-exclude = ["backend/src/scanner.py"]
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915"]
+select = ["E", "F", "I", "UP", "B", "C90", "PLR0912", "PLR0915", "ANN"]
 ignore = ["B008", "E501"]
+# every function has type annotations (ANN); scanner.py is excluded above until it is replaced
 
 # Keep functions compact: split long logic into small named helpers.
 [tool.ruff.lint.mccabe]

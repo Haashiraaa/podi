@@ -9,11 +9,17 @@ import numpy as np
 import pandas as pd
 
 from backend.src.schemas import (
+    Array,
     BarContext,
     EntryMode,
+    Indicators,
+    Levels,
+    MomentumResult,
     MomentumSeries,
     Regime,
     RegimeSource,
+    SettingsDict,
+    SignalEvent,
     SignalKind,
     TradeState,
 )
@@ -32,7 +38,7 @@ NO_LEVEL = 999.0  # distance reported when there is no support or resistance lev
 # --------------------------------------------------------------------------------------
 # Series computed once
 # --------------------------------------------------------------------------------------
-def confirmed_regime(raw, confirm_bars):
+def confirmed_regime(raw: Array, confirm_bars: int) -> Array:
     """Chart-timeframe regime that only flips after `confirm_bars` candles agree."""
     n = len(raw)
     out = np.zeros(n, dtype=int)
@@ -44,7 +50,7 @@ def confirmed_regime(raw, confirm_bars):
     return out
 
 
-def effective_regime(source, chart_reg, h_reg):
+def effective_regime(source: RegimeSource, chart_reg: Array, h_reg: Array) -> Array:
     if source == RegimeSource.HTF:
         return h_reg
     if source == RegimeSource.CHART:
@@ -52,7 +58,7 @@ def effective_regime(source, chart_reg, h_reg):
     return np.where(chart_reg == h_reg, chart_reg, Regime.TRANSITION)
 
 
-def squeeze_lock(c, adx, cfg):
+def squeeze_lock(c: Array, adx: Array, cfg: SettingsDict) -> Array:
     """Bollinger squeeze, locked until a close outside the bands with rising ADX."""
     with np.errstate(divide="ignore", invalid="ignore"):
         cs = pd.Series(c)
@@ -73,7 +79,7 @@ def squeeze_lock(c, adx, cfg):
     return out
 
 
-def entry_triggers(ind, mode):
+def entry_triggers(ind: Indicators, mode: EntryMode) -> tuple[Array, Array]:
     """Buy and sell triggers: a pullback to the EMA, a close across it, or either."""
     o, h, lo, c, ema = ind["o"], ind["h"], ind["l"], ind["c"], ind["ema"]
     prev_c, prev_ema = shift(c, 1), shift(ema, 1)
@@ -88,7 +94,7 @@ def entry_triggers(ind, mode):
     return buy_pb | buy_cl, sell_pb | sell_cl
 
 
-def trend_filters(ind, cfg):
+def trend_filters(ind: Indicators, cfg: SettingsDict) -> tuple[Array, Array, Array]:
     """Bull and bear trend by the SMA, and whether price is too far from the EMA."""
     c, sma, ema, atr = ind["c"], ind["sma"], ind["ema"], ind["atr"]
     slope_ok_up = (not cfg["use_slope"]) | (sma > shift(sma, cfg["slope_bars"]))
@@ -99,7 +105,9 @@ def trend_filters(ind, cfg):
     return bull, bear, not_stretched
 
 
-def prepare(df30, df4h, df1h, cfg):
+def prepare(
+    df30: pd.DataFrame, df4h: pd.DataFrame, df1h: pd.DataFrame, cfg: SettingsDict
+) -> MomentumSeries:
     ind = indicators(df30, cfg)
     chart_reg = confirmed_regime(ind["raw"], cfg["confirm_bars"])
     h_reg = htf_regime_series(df30, df4h, cfg)
@@ -121,7 +129,7 @@ def prepare(df30, df4h, df1h, cfg):
 # --------------------------------------------------------------------------------------
 # One bar
 # --------------------------------------------------------------------------------------
-def read_bar(i, s: MomentumSeries, levels, cfg):
+def read_bar(i: int, s: MomentumSeries, levels: Levels, cfg: SettingsDict) -> BarContext:
     """Regime and the nearest 1H support and resistance for bar i."""
     hv, hc, lv, lc = levels
     c, atr = s.c[i], s.atr[i]
@@ -137,7 +145,7 @@ def read_bar(i, s: MomentumSeries, levels, cfg):
     )
 
 
-def base_ok(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg):
+def base_ok(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg: SettingsDict) -> bool:
     """No blocking trade, cooldown over, no squeeze."""
     sq_ok = (not cfg["use_squeeze"]) or (not s.sq_lock[bar.i])
     last = trade.last_sig if cfg["allow_overlap"] else trade.last_end
@@ -146,7 +154,7 @@ def base_ok(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg):
     return (not trade_open) and cooldown_ok and sq_ok
 
 
-def regime_allows(bar: BarContext, s: MomentumSeries, side, cfg):
+def regime_allows(bar: BarContext, s: MomentumSeries, side: int, cfg: SettingsDict) -> bool:
     """The regime points this way (or TRANSITION at half size), and the 1H agrees if required."""
     if not cfg["use_regime"]:
         return True
@@ -157,7 +165,7 @@ def regime_allows(bar: BarContext, s: MomentumSeries, side, cfg):
     return True
 
 
-def trend_side(bar: BarContext, s: MomentumSeries, ready, cfg):
+def trend_side(bar: BarContext, s: MomentumSeries, ready: bool, cfg: SettingsDict) -> int:
     """1 for a trend buy, -1 for a trend sell, 0 for none."""
     i = bar.i
     buy = bool(ready and s.bull[i] and s.buy_trig[i] and regime_allows(bar, s, 1, cfg))
@@ -168,7 +176,7 @@ def trend_side(bar: BarContext, s: MomentumSeries, ready, cfg):
     return 1 if buy else (-1 if sell else 0)
 
 
-def range_side(bar: BarContext, s: MomentumSeries, ok, cfg):
+def range_side(bar: BarContext, s: MomentumSeries, ok: bool, cfg: SettingsDict) -> int:
     """In a RANGE regime with room between the levels: buy near support, sell near resistance."""
     if not (cfg["range_mode"] and cfg["use_regime"] and bar.e == Regime.RANGE and ok):
         return 0
@@ -184,7 +192,7 @@ def range_side(bar: BarContext, s: MomentumSeries, ok, cfg):
     return 0
 
 
-def stop_loss(bar: BarContext, s: MomentumSeries, side, kind, cfg):
+def stop_loss(bar: BarContext, s: MomentumSeries, side: int, kind: str, cfg: SettingsDict) -> float:
     atr = s.atr[bar.i]
     if kind == SignalKind.RANGE:
         assert bar.s1 is not None and bar.r1 is not None
@@ -193,7 +201,9 @@ def stop_loss(bar: BarContext, s: MomentumSeries, side, kind, cfg):
     return entry - cfg["sl_mult"] * atr if side == 1 else entry + cfg["sl_mult"] * atr
 
 
-def open_signal(bar: BarContext, s: MomentumSeries, trade: TradeState, side, kind, cfg):
+def open_signal(
+    bar: BarContext, s: MomentumSeries, trade: TradeState, side: int, kind: str, cfg: SettingsDict
+) -> SignalEvent:
     """Sets the trade's levels for a new signal and returns the signal."""
     entry = s.c[bar.i]
     sl = stop_loss(bar, s, side, kind, cfg)
@@ -209,7 +219,7 @@ def open_signal(bar: BarContext, s: MomentumSeries, trade: TradeState, side, kin
             "width": bar.width, "dist_r": bar.dist_r, "dist_s": bar.dist_s}
 
 
-def signal_for(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg):
+def signal_for(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg: SettingsDict) -> SignalEvent | None:
     """The signal on this bar, if any: a trend signal first, else a range signal."""
     ok = base_ok(bar, s, trade, cfg)
     side = trend_side(bar, s, ok and bool(s.not_stretched[bar.i]), cfg)
@@ -221,7 +231,7 @@ def signal_for(bar: BarContext, s: MomentumSeries, trade: TradeState, cfg):
     return None
 
 
-def advance(trade: TradeState, s: MomentumSeries, i, side):
+def advance(trade: TradeState, s: MomentumSeries, i: int, side: int) -> None:
     """Ends the running trade at its stop or TP2, then switches to a new signal's side."""
     hi, lo = s.h[i], s.lo[i]
     ended = (trade.direction == 1 and (lo <= trade.sl or hi >= trade.tp2)) or \
@@ -234,7 +244,9 @@ def advance(trade: TradeState, s: MomentumSeries, i, side):
 # --------------------------------------------------------------------------------------
 # The whole window
 # --------------------------------------------------------------------------------------
-def summary(s: MomentumSeries, trade: TradeState, events, dist, cfg):
+def summary(
+    s: MomentumSeries, trade: TradeState, events: list[SignalEvent], dist: tuple[float, float], cfg: SettingsDict
+) -> MomentumResult:
     atr_now = s.atr[-1]
     if trade.direction != 0 and not math.isnan(atr_now):
         trade_dist = (s.c[-1] - trade.entry) / atr_now * trade.direction
@@ -255,11 +267,15 @@ def summary(s: MomentumSeries, trade: TradeState, events, dist, cfg):
     }
 
 
-def analyze(df30, df4h, df1h, cfg):
+def analyze(
+    df30: pd.DataFrame, df4h: pd.DataFrame, df1h: pd.DataFrame, cfg: SettingsDict
+) -> MomentumResult:
     """Runs the strategy over the base-timeframe window. Returns every signal and the end state."""
     s = prepare(df30, df4h, df1h, cfg)
     levels = pivot_events(df1h, cfg["sr_left"], cfg["sr_right"])
-    trade, events, dist = TradeState(), [], (NO_LEVEL, NO_LEVEL)
+    trade = TradeState()
+    events: list[SignalEvent] = []
+    dist = (NO_LEVEL, NO_LEVEL)
     for i in range(len(s.c)):
         if math.isnan(s.atr[i]):
             continue

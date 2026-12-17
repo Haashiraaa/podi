@@ -25,6 +25,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import pandas as pd
+
 from backend.src import scanner
 
 DEFAULT_SYMBOLS = [
@@ -38,16 +40,17 @@ DEFAULT_SYMBOLS = [
     "JASMYUSDT",
 ]
 OUT_DIR = Path(__file__).resolve().parent.parent / "tests" / "backend" / "fixtures" / "candles"
-CANDLE_COLUMNS = ["ot", "open", "high", "low", "close", "ct"]
 
 
-def frame_to_rows(df) -> list[list[Any]]:
+def frame_to_rows(df: pd.DataFrame) -> list[list[Any]]:
     """Candles as plain lists: [open time, open, high, low, close, close time]."""
-    return [[int(r.ot), float(r.open), float(r.high), float(r.low), float(r.close), int(r.ct)]
-            for r in df[CANDLE_COLUMNS].itertuples(index=False)]
+    ot = df["ot"].to_numpy(dtype="int64").tolist()
+    ct = df["ct"].to_numpy(dtype="int64").tolist()
+    prices = df[["open", "high", "low", "close"]].to_numpy(dtype=float).tolist()
+    return [[t, *p, c] for t, p, c in zip(ot, prices, ct, strict=True)]
 
 
-def plain(value: Any) -> Any:
+def plain(value: Any) -> Any:  # noqa: ANN401  (turns any numpy value into JSON)
     """numpy numbers and NaN into JSON-safe Python values."""
     if isinstance(value, dict):
         return {k: plain(v) for k, v in value.items()}
@@ -60,7 +63,7 @@ def plain(value: Any) -> Any:
     return value
 
 
-def record(api, symbol: str, cfg: dict) -> dict | None:
+def record(api: scanner.Api, symbol: str, cfg: dict[str, Any]) -> dict[str, Any] | None:
     """Fetch candles the way process_symbol does and run the strategy on them."""
     tf = cfg["timeframe"]
     df_base = scanner.drop_forming(scanner.fetch_klines(api, symbol, tf, scanner.CACHE_BARS[tf]))

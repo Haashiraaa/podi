@@ -4,15 +4,17 @@ plus the swing points used for support and resistance."""
 import numpy as np
 import pandas as pd
 
+from backend.src.schemas import Array, Indicators, Levels, SettingsDict
 
-def shift(x, k):
+
+def shift(x: Array, k: int) -> Array:
     out = np.full(len(x), np.nan)
     if k < len(x):
         out[k:] = x[: len(x) - k]
     return out
 
 
-def rma(x, n):
+def rma(x: Array, n: int) -> Array:
     x = np.asarray(x, dtype=float)
     out = np.full(len(x), np.nan)
     valid = np.where(~np.isnan(x))[0]
@@ -25,7 +27,7 @@ def rma(x, n):
     return out
 
 
-def ema_pine(x, n):
+def ema_pine(x: Array, n: int) -> Array:
     x = np.asarray(x, dtype=float)
     out = np.full(len(x), np.nan)
     if len(x) < n:
@@ -37,14 +39,14 @@ def ema_pine(x, n):
     return out
 
 
-def true_range(h, lo, c):
+def true_range(h: Array, lo: Array, c: Array) -> Array:
     prev_c = np.concatenate(([c[0]], c[:-1]))
     tr = np.maximum(h - lo, np.maximum(np.abs(h - prev_c), np.abs(lo - prev_c)))
     tr[0] = h[0] - lo[0]
     return tr
 
 
-def adx_series(h, lo, tr, n, smooth):
+def adx_series(h: Array, lo: Array, tr: Array, n: int, smooth: int) -> Array:
     """Wilder ADX over n bars, optionally smoothed with an SMA."""
     with np.errstate(divide="ignore", invalid="ignore"):
         up = np.concatenate(([0.0], np.diff(h)))
@@ -62,7 +64,7 @@ def adx_series(h, lo, tr, n, smooth):
     return adx
 
 
-def choppiness(h, lo, tr, n):
+def choppiness(h: Array, lo: Array, tr: Array, n: int) -> Array:
     """Choppiness Index: near 100 when price goes nowhere, near 0 in a clean trend."""
     with np.errstate(divide="ignore", invalid="ignore"):
         trsum = pd.Series(tr).rolling(n).sum().to_numpy()
@@ -72,7 +74,7 @@ def choppiness(h, lo, tr, n):
         return np.where(rng > 0, 100 * np.log10(trsum / rng) / np.log10(n), 50.0)
 
 
-def tangled_with(c, sma, bars, crossings):
+def tangled_with(c: Array, sma: Array, bars: int, crossings: int) -> Array:
     """True where price crossed the SMA at least `crossings` times in the last `bars` candles."""
     above = c > sma
     above_prev = np.concatenate(([False], above[:-1]))
@@ -80,7 +82,9 @@ def tangled_with(c, sma, bars, crossings):
     return pd.Series(cross).rolling(bars).sum().to_numpy() >= crossings
 
 
-def raw_regime(c, sma, atr, adx, chop, cfg):
+def raw_regime(
+    c: Array, sma: Array, atr: Array, adx: Array, chop: Array, cfg: SettingsDict
+) -> Array:
     """0 RANGE, 1 UP, -1 DOWN, 2 TRANSITION, before any confirmation. RANGE wins."""
     with np.errstate(divide="ignore", invalid="ignore"):
         tangled = tangled_with(c, sma, cfg["tangle_bars"], cfg["tangle_cross"])
@@ -93,7 +97,7 @@ def raw_regime(c, sma, atr, adx, chop, cfg):
     return np.where(is_range, 0, np.where(is_up, 1, np.where(is_dn, -1, 2)))
 
 
-def indicators(df, cfg):
+def indicators(df: pd.DataFrame, cfg: SettingsDict) -> Indicators:
     """Series for one timeframe: ATR, SMA, EMA, ADX, Choppiness and the raw regime."""
     o = df["open"].to_numpy(float)
     h = df["high"].to_numpy(float)
@@ -109,7 +113,7 @@ def indicators(df, cfg):
             "raw": raw_regime(c, sma, atr, adx, chop, cfg)}
 
 
-def htf_regime_series(df30, dfh, cfg):
+def htf_regime_series(df30: pd.DataFrame, dfh: pd.DataFrame, cfg: SettingsDict) -> Array:
     """Regime of the PREVIOUS closed higher-timeframe candle, mapped onto every 30m candle.
     Same as the Pine request.security(..., rawReg[1], lookahead_on): no look-ahead."""
     ind = indicators(dfh, cfg)
@@ -120,7 +124,7 @@ def htf_regime_series(df30, dfh, cfg):
     return merged["h"].fillna(2).to_numpy().astype(int)
 
 
-def pivot_events(df, left, right):
+def pivot_events(df: pd.DataFrame, left: int, right: int) -> Levels:
     """Swing highs and lows, each with the close time of the candle that confirms it."""
     h = df["high"].to_numpy(float)
     lo = df["low"].to_numpy(float)
@@ -136,7 +140,7 @@ def pivot_events(df, left, right):
     return np.array(hv), np.array(hc), np.array(lv), np.array(lc)
 
 
-def nearest_level(vals, conf, t, close, above):
+def nearest_level(vals: Array, conf: Array, t: int, close: float, above: bool) -> float | None:
     """Nearest of the last 6 confirmed swing points above (or below) the close, as known at time t."""
     if len(vals) == 0:
         return None
