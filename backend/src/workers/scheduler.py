@@ -1,0 +1,143 @@
+"""Runs every enabled scan setup in the database on each candle close.
+
+Run with: python -m backend.src.workers.scheduler
+
+Every 15 minutes, just after the candles close, it reads the enabled setups, keeps one ready
+scanner per setup (rebuilt when the setup changes) and scans the ones whose timeframe just
+closed. Sent signals are stored in the `signals` table, so a restart never sends one twice.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from pydantic import ValidationError
+from sqlalchemy.orm import Session
+
+from backend.src.db import queries
+from backend.src.db.session import create_session
+from backend.src.engine import DbSentSignals, Plugins, Scanner
+from backend.src.schemas import SCAN_SECONDS, ScanConfig
+
+TICK_S = min(SCAN_SECONDS.values())  # every scan timeframe closes on a 15 minute mark
+SCAN_DELAY_S = 6  # candles are complete on the exchange a few seconds after the close
+
+log = logging.getLogger("scheduler")
+
+ScannerFactory = Callable[[ScanConfig], Scanner]
+
+
+@dataclass
+class SetupRow:
+    """What the scheduler needs from a scan_setups row."""
+
+    id: int
+    config: ScanConfig
+
+
+@dataclass
+class Runner:
+    """A ready scanner for one setup, with its coin list."""
+
+    setup_id: int
+    config: ScanConfig
+    scanner: Scanner
+    symbols: list[str] = field(default_factory=list)
+    refreshed_at: float = 0.0
+
+
+def build_scanner(config: ScanConfig) -> Scanner:
+    return Scanner(config, Plugins.from_config(config))
+
+
+def closes_at(timeframe: str, tick: int) -> bool:
+    """True when a candle of this timeframe closes at this tick (seconds since the epoch)."""
+    return tick % SCAN_SECONDS[timeframe] == 0
+
+
+def current_tick(now: float) -> int:
+    """The latest 15 minute mark at or before now, ignoring the scan delay."""
+    return int(now - SCAN_DELAY_S) // TICK_S * TICK_S
+
+
+class Scheduler:
+    def __init__(
+        self,
+        sessions: Callable[[], Session] = create_session,
+        build: ScannerFactory = build_scanner,
+    ) -> None:
+        self.sessions = sessions
+        self.build = build
+        self.runners: dict[int, Runner] = {}
+
+    def load_setups(self) -> list[SetupRow]:
+        """Enabled setups with a valid config. A broken one is logged and skipped."""
+        with self.sessions() as session:
+            rows = queries.enabled_setups(session)
+            return [row for setup in rows if (row := self.parse(setup.id, setup.config))]
+
+    def parse(self, setup_id: int, raw: dict[str, object]) -> SetupRow | None:
+        try:
+            return SetupRow(setup_id, ScanConfig.model_validate(raw))
+        except ValidationError as exc:
+            log.error("setup %s has a broken config, skipped: %s", setup_id, exc)
+            return None
+
+    def runner_for(self, row: SetupRow) -> Runner:
+        """The cached runner, rebuilt when the setup's config changed."""
+        runner = self.runners.get(row.id)
+        if runner is None or runner.config != row.config:
+            runner = Runner(row.id, row.config, self.build(row.config))
+            self.runners[row.id] = runner
+        return runner
+
+    def tick(self, tick: int) -> int:
+        """Scans every setup whose candle closed at this tick. Returns how many ran."""
+        rows = self.load_setups()
+        self.runners = {r.id: self.runner_for(r) for r in rows}
+        due = [self.runners[r.id] for r in rows if closes_at(r.config.timeframe, tick)]
+        for runner in due:
+            self.run(runner)
+        return len(due)
+
+    def run(self, runner: Runner) -> None:
+        """One scan for one setup. Errors are logged; the other setups still run."""
+        try:
+            self.refresh(runner)
+            runner.scanner.scan(runner.symbols, DbSentSignals(self.sessions, runner.setup_id))
+        except Exception:
+            log.exception("setup %s: scan failed", runner.setup_id)
+
+    def refresh(self, runner: Runner) -> None:
+        """Reloads the coin list when it is older than the setup allows."""
+        max_age = runner.scanner.config.universe_refresh_h * 3600
+        if runner.symbols and time.time() - runner.refreshed_at < max_age:
+            return
+        runner.symbols = runner.scanner.universe()
+        runner.refreshed_at = time.time()
+        log.info("setup %s: watching %d coins", runner.setup_id, len(runner.symbols))
+
+    def run_forever(self) -> None:
+        log.info("scheduler started")
+        while True:
+            sleep_until_next_tick()
+            ran = self.tick(current_tick(time.time()))
+            log.info("tick done: %d setups scanned", ran)
+
+
+def sleep_until_next_tick() -> None:
+    now = time.time()
+    next_tick = (int(now) // TICK_S + 1) * TICK_S + SCAN_DELAY_S
+    time.sleep(max(0.0, next_tick - now))
+
+
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    Scheduler().run_forever()
+
+
+if __name__ == "__main__":
+    main()

@@ -25,6 +25,7 @@ from pydantic import ValidationError
 from backend.src.engine import Plugins, Scanner, SentSignals
 from backend.src.enrichers.mexc import MexcListing
 from backend.src.schemas import (
+    SCAN_SECONDS,
     Market,
     PluginChoice,
     ScanConfig,
@@ -33,7 +34,6 @@ from backend.src.schemas import (
     VolumeFilterSettings,
 )
 
-INTERVAL_S = {"15m": 900, "30m": 1800}
 VOLUME_FLOORS = (1e6, 5e6, 10e6, 25e6, 50e6, 100e6)
 ENV_FILTER = {"MIN_VOLUME": "min_quote_volume", "MIN_RANGE_PCT": "min_range_pct", "TOP_N": "top_n"}
 
@@ -159,7 +159,7 @@ def pick_symbols(scanner: Scanner, listed: str | None) -> list[str]:
 
 
 def sleep_until_next_close(config: ScanConfig) -> None:
-    step = INTERVAL_S[config.timeframe]
+    step = SCAN_SECONDS[config.timeframe]
     next_close = (int(time.time()) // step + 1) * step + config.scan_delay_s
     time.sleep(max(0.0, next_close - time.time()))
 
