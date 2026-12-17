@@ -54,6 +54,7 @@ class RegimeSource(StrEnum):
 
 Timeframe = Literal["15m", "30m", "1h", "4h"]
 ScanTimeframe = Literal["15m", "30m"]  # timeframes a scan can run on
+SCAN_SECONDS: dict[str, int] = {"15m": 900, "30m": 1800}  # candle length of each
 
 # --------------------------------------------------------------------------------------
 # Type aliases

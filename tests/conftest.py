@@ -1,16 +1,68 @@
-"""Shared test data for every test folder. Backend tests are laid out like the plug-ins:
+"""Shared test setup for every test folder. Backend tests are laid out like the plug-ins:
 
     tests/backend/strategies/<strategy>/   tests/backend/sources/<source>/
     tests/backend/filters/                 tests/backend/enrichers/
     tests/backend/notifiers/<channel>/     tests/backend/engine/
+
+The database: tests only ever use TEST_DATABASE_URL. Before any app module is imported,
+DATABASE_URL is replaced with the test database (one copy per xdist worker: podi_gw0_test, ...),
+so even app code that opens its own session lands there. The run stops if the test database
+name does not end in _test or is the real database. Without TEST_DATABASE_URL, DATABASE_URL
+points nowhere and the database tests are skipped.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+import os
+from collections.abc import Callable, Iterator
 
 import numpy as np
 import pandas as pd
 import pytest
+from dotenv import dotenv_values
+from sqlalchemy import Engine, create_engine, text
+from sqlalchemy.engine import URL, make_url
+from sqlalchemy.orm import Session
+
+NOWHERE = "postgresql+psycopg://no-database-in-tests@invalid.invalid/nowhere_test"
+REAL_KEY = "_PODI_REAL_DATABASE_URL"  # the real URL, kept aside for xdist workers
+
+
+def setting(name: str) -> str:
+    return os.environ.get(name) or str(dotenv_values(".env").get(name) or "")
+
+
+def test_database_url() -> tuple[str, str | None]:
+    """The URL tests use, and an error that must stop the run (or None)."""
+    raw = setting("TEST_DATABASE_URL")
+    if not raw:
+        return NOWHERE, None
+    url = make_url(raw)
+    name = url.database or ""
+    real = os.environ.get(REAL_KEY, "")
+    if not name.endswith("_test"):
+        return NOWHERE, f"Refusing to run: the test database name must end in '_test' (got '{name}')"
+    if real and make_url(real).database == name and make_url(real).host == url.host:
+        return NOWHERE, "Refusing to run: TEST_DATABASE_URL is the same database as DATABASE_URL"
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    per_worker = url.set(database=f"{name.removesuffix('_test')}_{worker}_test") if worker else url
+    return per_worker.render_as_string(hide_password=False), None
+
+
+def point_app_at_test_database() -> str | None:
+    """Runs on import, before any test module imports the app."""
+    os.environ.setdefault(REAL_KEY, setting("DATABASE_URL"))
+    url, error = test_database_url()
+    os.environ["DATABASE_URL"] = url
+    return error
+
+
+CONFIG_ERROR = point_app_at_test_database()
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    if CONFIG_ERROR:
+        pytest.exit(CONFIG_ERROR, returncode=2)
+
 
 MS = {"30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000}
 
@@ -53,3 +105,43 @@ def frames(request: pytest.FixtureRequest) -> tuple[pd.DataFrame, pd.DataFrame, 
         df["ot"] += shift
         df["ct"] += shift
     return df30, df4h, df1h
+
+
+# --------------------------------------------------------------------------------------
+# Database
+# --------------------------------------------------------------------------------------
+def ensure_database(url: URL) -> None:
+    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        found = conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": url.database})
+        if not found:
+            conn.execute(text(f'CREATE DATABASE "{url.database}"'))
+    admin.dispose()
+
+
+@pytest.fixture(scope="session")
+def engine() -> Iterator[Engine]:
+    """The test database with every table, fresh for the run. Skips without TEST_DATABASE_URL."""
+    from backend.src.db.orm import tables  # noqa: F401  (registers every table)
+    from backend.src.db.orm.base import Base
+
+    if os.environ["DATABASE_URL"] == NOWHERE:
+        pytest.skip("TEST_DATABASE_URL is not set: database tests skipped")
+    url = make_url(os.environ["DATABASE_URL"])
+    ensure_database(url)
+    eng = create_engine(url)
+    Base.metadata.drop_all(eng)
+    Base.metadata.create_all(eng)
+    yield eng
+    eng.dispose()
+
+
+@pytest.fixture
+def db(engine: Engine) -> Iterator[Session]:
+    """A session whose work is rolled back after the test, commits included."""
+    with engine.connect() as conn:
+        outer = conn.begin()
+        session = Session(bind=conn, join_transaction_mode="create_savepoint", expire_on_commit=False)
+        yield session
+        session.close()
+        outer.rollback()

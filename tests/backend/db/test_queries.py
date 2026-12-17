@@ -69,3 +69,15 @@ def test_deleting_a_setup_deletes_its_signals(db: Session) -> None:
     db.delete(saved)
     db.flush()
     assert db.query(SignalRow).count() == 0
+
+
+def test_save_signal_keeps_the_first_sent_time(db: Session) -> None:
+    saved = setup(db)
+    queries.save_signal(db, saved.id, signal(), sent=False)
+    assert not queries.was_sent(db, saved.id, signal())
+    queries.save_signal(db, saved.id, signal(), sent=True)
+    first = queries.recent_signals(db, saved.id)[0].sent_at
+    queries.save_signal(db, saved.id, signal(), sent=False)
+    db.expire_all()
+    rows = queries.recent_signals(db, saved.id)
+    assert queries.was_sent(db, saved.id, signal()) and len(rows) == 1 and rows[0].sent_at == first

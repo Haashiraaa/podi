@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,10 @@ def add_user(session: Session, email: str, password_hash: str, is_admin: bool = 
     session.add(user)
     session.flush()
     return user
+
+
+def user_by_email(session: Session, email: str) -> User | None:
+    return session.scalar(select(User).where(User.email == email.strip().lower()))
 
 
 def add_setup(session: Session, user_id: int, name: str, config: ScanConfig) -> ScanSetup:
@@ -36,9 +41,8 @@ def setup_config(setup: ScanSetup) -> ScanConfig:
     return ScanConfig.model_validate(setup.config)
 
 
-def record_signal(session: Session, setup_id: int, signal: Signal) -> int | None:
-    """Stores a signal once. Returns its id, or None when this candle's signal is already stored."""
-    row = {
+def signal_values(setup_id: int, signal: Signal) -> dict[str, Any]:
+    return {
         "setup_id": setup_id,
         "symbol": signal.symbol,
         "timeframe": signal.timeframe,
@@ -47,8 +51,35 @@ def record_signal(session: Session, setup_id: int, signal: Signal) -> int | None
         "candle_open_time": signal.candle_open_time,
         "payload": signal.model_dump(mode="json"),
     }
-    query = insert(SignalRow).values(row).on_conflict_do_nothing(constraint="uq_signals_setup_candle")
+
+
+def record_signal(session: Session, setup_id: int, signal: Signal) -> int | None:
+    """Stores a signal once. Returns its id, or None when this candle's signal is already stored."""
+    query = insert(SignalRow).values(signal_values(setup_id, signal))
+    query = query.on_conflict_do_nothing(constraint="uq_signals_setup_candle")
     return session.scalar(query.returning(SignalRow.id))
+
+
+def was_sent(session: Session, setup_id: int, signal: Signal) -> bool:
+    """True when this setup already delivered this coin's signal on this candle."""
+    query = select(SignalRow.sent_at).where(
+        SignalRow.setup_id == setup_id,
+        SignalRow.symbol == signal.symbol,
+        SignalRow.candle_open_time == signal.candle_open_time,
+    )
+    return session.scalar(query) is not None
+
+
+def save_signal(session: Session, setup_id: int, signal: Signal, sent: bool) -> None:
+    """Stores or updates a signal after a delivery attempt. A sent time, once set, stays."""
+    row = signal_values(setup_id, signal) | {"sent_at": datetime.now(UTC) if sent else None}
+    query = insert(SignalRow).values(row)
+    query = query.on_conflict_do_update(
+        constraint="uq_signals_setup_candle",
+        set_={"payload": query.excluded.payload,
+              "sent_at": func.coalesce(SignalRow.sent_at, query.excluded.sent_at)},
+    )
+    session.execute(query)
 
 
 def mark_sent(session: Session, signal_id: int) -> None:

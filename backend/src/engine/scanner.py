@@ -8,7 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
 from backend.src.engine.candles import CandleCache, load_frames
-from backend.src.engine.state import SentSignals
+from backend.src.engine.state import SentStore
 from backend.src.enrichers.base import Enricher
 from backend.src.filters.base import CoinFilter
 from backend.src.notifiers.base import Notifier
@@ -103,7 +103,7 @@ class Scanner:
             signal.extras.update(enricher.enrich(signal))
         return signal
 
-    def scan(self, symbols: list[str], sent: SentSignals) -> ScanReport:
+    def scan(self, symbols: list[str], sent: SentStore) -> ScanReport:
         """One pass: evaluate every coin, then deliver the signals not sent before."""
         t0 = time.time()
         report = ScanReport(coins=len(symbols))
@@ -113,13 +113,13 @@ class Scanner:
                  time.time() - t0, report.coins, len(fresh), report.failed, report.skipped)
         return report
 
-    def collect(self, symbols: list[str], sent: SentSignals, report: ScanReport) -> list[Signal]:
+    def collect(self, symbols: list[str], sent: SentStore, report: ScanReport) -> list[Signal]:
         with ThreadPoolExecutor(max_workers=self.config.workers) as pool:
             outcomes = list(pool.map(self.safe_evaluate, symbols))
         report.failed = sum(isinstance(o, Failed) for o in outcomes)
         report.skipped = sum(o is None for o in outcomes)
         signals = [o.latest_signal() for o in outcomes if isinstance(o, Evaluation)]
-        return [s for s in signals if s and sent.is_new(s.symbol, s.candle_open_time)]
+        return [s for s in signals if s and sent.is_new(s)]
 
     def safe_evaluate(self, symbol: str) -> Evaluation | Failed | None:
         """One bad coin must not stop the scan: errors are logged and counted."""
@@ -129,10 +129,11 @@ class Scanner:
             log.warning("%s failed: %s", symbol, exc)
             return Failed(symbol)
 
-    def deliver(self, signals: list[Signal], sent: SentSignals, report: ScanReport) -> None:
+    def deliver(self, signals: list[Signal], sent: SentStore, report: ScanReport) -> None:
         for signal in signals:
-            if self.plugins.notifier.notify(self.finish(signal)):
-                sent.mark(signal.symbol, signal.candle_open_time)
+            ok = self.plugins.notifier.notify(self.finish(signal))
+            sent.record(signal, ok)
+            if ok:
                 report.sent.append(signal)
         if report.sent:
             sent.save()
