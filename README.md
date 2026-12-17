@@ -36,11 +36,18 @@ needs to run from a server in another country.
 Postgres 16 with SQLAlchemy models (`backend/src/db/orm/tables.py`) and Alembic migrations
 (`alembic/versions/`). The scanner command does not need it yet.
 
+Install Postgres 16 on your machine (apt, brew, the Windows installer or `pkg` on Termux), then
+create the user and the two databases that `.env.example` points at:
+
 ```bash
-docker compose up -d             # local Postgres, matching .env.example
+psql -c "CREATE USER podi WITH PASSWORD 'local_only_password' CREATEDB;"   # Ubuntu: sudo -u postgres psql ...
+psql -c "CREATE DATABASE podi OWNER podi;"
+psql -c "CREATE DATABASE podi_test OWNER podi;"
 alembic upgrade head             # create or update the tables
 alembic revision --autogenerate -m "what changed"   # after editing tables.py
 ```
+
+With Docker, `docker compose up -d` starts the same Postgres instead (see `compose.yaml`).
 
 ## Tests
 
