@@ -4,15 +4,17 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
+from functools import partial
 
 from backend.src.engine.candles import CandleCache, load_frames
 from backend.src.engine.state import SentStore
 from backend.src.enrichers.base import Enricher
 from backend.src.filters.base import CoinFilter
 from backend.src.notifiers.base import Notifier
-from backend.src.schemas import Market, ScanConfig, Signal, StrategyResult
+from backend.src.schemas import TIMEFRAME_SECONDS, Market, ScanConfig, Signal, StrategyResult
 from backend.src.sources.base import DataSource, decimals_from_tick
 from backend.src.strategies.base import Strategy
 
@@ -42,12 +44,28 @@ class Failed:
     symbol: str
 
 
+@dataclass(frozen=True)
+class Late:
+    """A coin not evaluated because the scan ran past its deadline."""
+
+    symbol: str
+
+
 @dataclass
 class ScanReport:
     coins: int = 0
     sent: list[Signal] = field(default_factory=list)
     failed: int = 0
     skipped: int = 0
+    late: int = 0  # not evaluated: the scan ran out of time
+    stale: int = 0  # found, but a newer candle had closed by delivery, so not sent
+
+
+def is_fresh(signal: Signal, now: float) -> bool:
+    """True until the candle after the signal's candle closes. Later, the price has moved on
+    and the entry may already be gone, so a slow scan must not send it."""
+    length_ms = TIMEFRAME_SECONDS[signal.timeframe] * 1000
+    return now * 1000 < signal.candle_open_time + 2 * length_ms
 
 
 @dataclass
@@ -77,6 +95,7 @@ class Scanner:
         self.plugins = plugins
         self.cache = CandleCache(plugins.source)
         self.ticks: dict[str, str] = {}
+        self.clock: Callable[[], float] = time.time  # tests replay old candles with their own clock
 
     def markets(self) -> list[Market]:
         """Every market of the source. Also remembers tick sizes for price decimals."""
@@ -103,23 +122,32 @@ class Scanner:
             signal.extras.update(enricher.enrich(signal))
         return signal
 
-    def scan(self, symbols: list[str], sent: SentStore) -> ScanReport:
-        """One pass: evaluate every coin, then deliver the signals not sent before."""
+    def scan(self, symbols: list[str], sent: SentStore, deadline: float | None = None) -> ScanReport:
+        """One pass: evaluate every coin, then deliver the signals not sent before. Coins not
+        started by `deadline` (seconds since the epoch) are left for the next scan."""
         t0 = time.time()
         report = ScanReport(coins=len(symbols))
-        fresh = self.collect(symbols, sent, report)
+        fresh = self.collect(symbols, sent, report, deadline)
         self.deliver(fresh, sent, report)
-        log.info("scan done in %.0fs: %d coins, %d new signals, %d failed, %d skipped",
-                 time.time() - t0, report.coins, len(fresh), report.failed, report.skipped)
+        log.info("scan done in %.0fs: %d coins, %d new signals, %d failed, %d skipped, %d late, %d stale",
+                 time.time() - t0, report.coins, len(fresh), report.failed, report.skipped,
+                 report.late, report.stale)
         return report
 
-    def collect(self, symbols: list[str], sent: SentStore, report: ScanReport) -> list[Signal]:
+    def collect(self, symbols: list[str], sent: SentStore, report: ScanReport,
+                deadline: float | None = None) -> list[Signal]:
         with ThreadPoolExecutor(max_workers=self.config.workers) as pool:
-            outcomes = list(pool.map(self.safe_evaluate, symbols))
+            outcomes = list(pool.map(partial(self.timed_evaluate, deadline=deadline), symbols))
         report.failed = sum(isinstance(o, Failed) for o in outcomes)
+        report.late = sum(isinstance(o, Late) for o in outcomes)
         report.skipped = sum(o is None for o in outcomes)
         signals = [o.latest_signal() for o in outcomes if isinstance(o, Evaluation)]
         return [s for s in signals if s and sent.is_new(s)]
+
+    def timed_evaluate(self, symbol: str, deadline: float | None) -> Evaluation | Failed | Late | None:
+        if deadline is not None and self.clock() > deadline:
+            return Late(symbol)
+        return self.safe_evaluate(symbol)
 
     def safe_evaluate(self, symbol: str) -> Evaluation | Failed | None:
         """One bad coin must not stop the scan: errors are logged and counted."""
@@ -131,6 +159,10 @@ class Scanner:
 
     def deliver(self, signals: list[Signal], sent: SentStore, report: ScanReport) -> None:
         for signal in signals:
+            if not is_fresh(signal, self.clock()):
+                log.warning("%s %s: a newer candle has closed, signal not sent", signal.symbol, signal.timeframe)
+                report.stale += 1
+                continue
             ok = self.plugins.notifier.notify(self.finish(signal))
             sent.record(signal, ok)
             if ok:

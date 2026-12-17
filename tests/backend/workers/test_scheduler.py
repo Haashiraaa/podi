@@ -15,7 +15,7 @@ from backend.src.notifiers.channels import seal, split_settings
 from backend.src.schemas import ScanConfig
 from backend.src.security.crypto import Crypto
 from backend.src.workers.scheduler import Scheduler, closes_at, current_tick
-from tests.backend.engine.fakes import RECORDED, Inbox, plugins
+from tests.backend.engine.fakes import RECORDED, Inbox, plugins, replay_clock
 
 HALF_HOUR = 1_800_000_000 // 1800 * 1800  # a :00 or :30 mark, in seconds
 QUARTER_ONLY = HALF_HOUR + 900  # a :15 or :45 mark
@@ -39,6 +39,7 @@ class Built:
 
     def __call__(self, config: ScanConfig) -> Scanner:
         scanner = Scanner(config.model_copy(update={"min_bars": 100}), plugins())
+        scanner.clock = replay_clock
         self.scanners.append(scanner)
         return scanner
 
