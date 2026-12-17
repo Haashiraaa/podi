@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from backend.src.db import queries
+from backend.src.notifiers.channels import channel_choice
 from scripts import add_setup
 
 
@@ -35,3 +36,15 @@ def test_names_are_unique_per_account(stored: Session) -> None:
 def test_telegram_settings_are_required_without_dry_run(stored: Session) -> None:
     with pytest.raises(SystemExit, match="TELEGRAM_BOT_TOKEN"):
         add_setup.main(["--email", "me@example.com", "--name", "main"])
+
+
+def test_the_bot_token_goes_into_an_encrypted_channel(stored: Session, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:secret-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "42")
+    add_setup.main(["--email", "me@example.com", "--name", "main"])
+    add_setup.main(["--email", "me@example.com", "--name", "second"])
+    first, second = queries.enabled_setups(stored)
+    assert first.channel is not None and first.channel_id == second.channel_id  # one channel, reused
+    assert "secret-token" not in str(first.config) and "secret-token" not in first.channel.secrets
+    assert first.channel.settings["chat_id"] == "42"
+    assert channel_choice(first.channel).settings["bot_token"] == "123:secret-token"

@@ -38,6 +38,15 @@ def check_config(config: ScanConfig) -> None:
                             f"{secret} can't be saved in a setup; notifier channels will hold it")
 
 
+def channel_for(db: Session, user: User, channel_id: int | None) -> int | None:
+    """The channel id to store: one of the user's own channels, or None (0 means none)."""
+    if not channel_id:
+        return None
+    if queries.user_channel(db, user.id, channel_id) is None:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "No such channel")
+    return channel_id
+
+
 def own_setup(setup_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ScanSetup:
     setup = queries.user_setup(db, user.id, setup_id)
     if setup is None:
@@ -61,12 +70,14 @@ def list_setups(user: User = Depends(get_current_user), db: Session = Depends(ge
 @router.post("", response_model=SetupOut, status_code=status.HTTP_201_CREATED)
 def create_setup(body: SetupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SetupOut:
     check_config(body.config)
+    channel_id = channel_for(db, user, body.channel_id)
     try:
         setup = queries.add_setup(db, user.id, body.name, body.config)  # flushes: a taken name fails here
     except IntegrityError:
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, NAME_TAKEN) from None
     setup.enabled = body.enabled
+    setup.channel_id = channel_id
     commit_or_conflict(db)
     return shown(setup)
 
@@ -77,7 +88,10 @@ def get_setup(setup: ScanSetup = Depends(own_setup)) -> SetupOut:
 
 
 @router.patch("/{setup_id}", response_model=SetupOut)
-def edit_setup(body: SetupPatch, setup: ScanSetup = Depends(own_setup), db: Session = Depends(get_db)) -> SetupOut:
+def edit_setup(body: SetupPatch, setup: ScanSetup = Depends(own_setup), db: Session = Depends(get_db),
+               user: User = Depends(get_current_user)) -> SetupOut:
+    if body.channel_id is not None:
+        setup.channel_id = channel_for(db, user, body.channel_id)
     if body.config is not None:
         check_config(body.config)
         setup.config = body.config.model_dump(mode="json")

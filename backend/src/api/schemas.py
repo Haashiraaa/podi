@@ -54,6 +54,7 @@ class SetupIn(BaseModel):
     name: str = Field(min_length=1, max_length=100)
     enabled: bool = True
     config: ScanConfig = Field(default_factory=ScanConfig)
+    channel_id: int | None = None  # one of your channels; it replaces config's notifier
 
 
 class SetupPatch(BaseModel):
@@ -64,6 +65,7 @@ class SetupPatch(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=100)
     enabled: bool | None = None
     config: ScanConfig | None = None
+    channel_id: int | None = None  # send 0 to stop using a channel
 
 
 class SetupOut(BaseModel):
@@ -75,6 +77,7 @@ class SetupOut(BaseModel):
     name: str
     enabled: bool
     config: dict[str, Any]
+    channel_id: int | None
     created_at: datetime
     updated_at: datetime
 
@@ -98,3 +101,36 @@ class PluginOut(BaseModel):
 
     name: str
     settings_schema: dict[str, Any]
+
+
+class ChannelIn(BaseModel):
+    """settings may hold secrets (a Telegram bot_token): they are stored encrypted."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=100)
+    kind: str = Field(min_length=1, max_length=50)  # a notifier plug-in, e.g. telegram
+    settings: dict[str, Any] = Field(default_factory=dict)
+
+
+class ChannelPatch(BaseModel):
+    """settings sent are merged into the stored ones; a secret left out keeps its old value."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    settings: dict[str, Any] | None = None
+
+
+class ChannelOut(BaseModel):
+    id: int
+    name: str
+    kind: str
+    settings: dict[str, Any]  # without secrets
+    secrets_set: list[str]  # which secrets are stored, never their values
+    created_at: datetime
+    updated_at: datetime
+
+
+class ChannelTestOut(BaseModel):
+    sent: bool

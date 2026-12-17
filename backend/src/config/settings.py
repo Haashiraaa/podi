@@ -24,6 +24,7 @@ class Settings(BaseSettings):
 
     jwt_secret: str = ""  # signs login tokens; openssl rand -hex 32
     jwt_expire_minutes: int = Field(default=7 * 24 * 60, ge=1)  # a login lasts a week
+    encryption_key: str = ""  # Fernet keys, newest first: "new,old"; scripts/setup/encryption_key.py
     cookie_secure: bool = False  # True once the site is served over https
     cors_origins: list[str] = ["http://localhost:5173"]  # where the web app is served from
 
@@ -34,6 +35,14 @@ class Settings(BaseSettings):
                 "  DATABASE_URL=postgresql+psycopg://podi:PASSWORD@localhost:5432/podi"
             )
         return self.database_url
+
+    def require_encryption_key(self) -> str:
+        if not self.encryption_key.strip():
+            raise ConfigError(
+                "ENCRYPTION_KEY is not set. Write one into .env with\n"
+                "  python -m scripts.setup.encryption_key"
+            )
+        return self.encryption_key
 
     def require_jwt_secret(self) -> str:
         if len(self.jwt_secret) < MIN_SECRET_LENGTH:

@@ -22,6 +22,11 @@ class DatabaseNotConfigured(ConfigError):
     """DATABASE_URL is not set."""
 
 
+class EncryptionError(PodiError):
+    """A secret could not be encrypted or decrypted (missing or wrong ENCRYPTION_KEY).
+    Its message never includes the secret."""
+
+
 # --------------------------------------------------------------------------------------
 # Plug-ins
 # --------------------------------------------------------------------------------------

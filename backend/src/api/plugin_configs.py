@@ -1,14 +1,14 @@
 """Checks a setup's plug-in choices, and keeps secret settings (bot tokens) out of the API.
 
-A secret is any plug-in setting typed SecretStr. Until notifier channels store them
-encrypted, the API refuses a setup that carries one and never shows a stored one.
+A secret is any plug-in setting typed SecretStr. Secrets belong in a notifier channel, where
+they are stored encrypted; the API refuses a setup that carries one and never shows a stored one.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, SecretStr, ValidationError
+from pydantic import ValidationError
 
 from backend.src.engine import Plugins
 from backend.src.enrichers.base import Enricher
@@ -27,10 +27,6 @@ KINDS: dict[str, type[Plugin]] = {
     "enricher": Enricher,
     "notifier": Notifier,
 }
-
-
-def secret_fields(model: type[BaseModel]) -> set[str]:
-    return {name for name, field in model.model_fields.items() if field.annotation is SecretStr}
 
 
 def choices(config: ScanConfig) -> list[tuple[type[Plugin], PluginChoice]]:
@@ -53,8 +49,7 @@ def plugin_problem(config: ScanConfig) -> str | None:
 def secret_in(config: ScanConfig) -> str | None:
     """The first secret setting the setup sets, named as kind.setting, or None."""
     for kind, choice in choices(config):
-        model = kind.get(choice.name).settings_model
-        for name in secret_fields(model) & choice.settings.keys():
+        for name in kind.get(choice.name).secret_settings() & choice.settings.keys():
             if choice.settings[name]:
                 return f"{kind.kind}.{name}"
     return None
@@ -80,7 +75,7 @@ def strip(value: Any) -> Any:  # noqa: ANN401  (a choice, or a list of them, as 
 
 def all_secret_names() -> set[str]:
     return {name for kind in KINDS.values() for cls in kind.registry.values()
-            for name in secret_fields(cls.settings_model)}
+            for name in cls.secret_settings()}
 
 
 SECRET_NAMES = all_secret_names()

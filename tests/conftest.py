@@ -18,6 +18,7 @@ from collections.abc import Callable, Iterator
 import numpy as np
 import pandas as pd
 import pytest
+from cryptography.fernet import Fernet
 from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, create_engine, text
@@ -59,6 +60,7 @@ def point_app_at_test_database() -> str | None:
 
 CONFIG_ERROR = point_app_at_test_database()
 os.environ["JWT_SECRET"] = "tests-only-" + "x" * 32  # never the real one
+os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # never the real one
 
 
 def pytest_configure(config: pytest.Config) -> None:

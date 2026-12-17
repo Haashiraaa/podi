@@ -66,8 +66,12 @@ It needs `JWT_SECRET` in `.env`: `python -m scripts.setup.jwt_secret` writes one
 at the top of `.env`, and `--rotate` replaces it, which signs everyone out. Accounts live under
 `/api/auth`: `register`, `login`, `logout` and `me`. `/api/setups` lists, creates, edits
 (`PATCH`) and deletes your own scan setups, `/api/setups/{id}/signals` lists what one found, and
-`/api/plugins` lists every plug-in with the settings it takes. Bot tokens can't go in a setup
-through the API; they will get their own encrypted place (notifier channels). The web app signs in with an HttpOnly
+`/api/plugins` lists every plug-in with the settings it takes. Bot tokens never go in a setup:
+`/api/channels` stores notifier channels (for example a Telegram bot and chat), with secrets
+encrypted, and a setup sends to one through its `channel_id`. `POST /api/channels/{id}/test`
+sends a test message. Encryption needs `ENCRYPTION_KEY`: `python -m scripts.setup.encryption_key`
+writes it to `.env` (back it up: without it, stored tokens can't be read), and `--rotate` adds a
+new key in front of the old ones. The web app signs in with an HttpOnly
 cookie and sends `X-Podi-Client: web` on every request; scripts send
 `Authorization: Bearer <token>` instead.
 
@@ -99,19 +103,20 @@ backend/
     plugins.py   the base every plug-in builds on (registry by name, settings)
     strategies/  momentum_v4/          sources/   binance_futures/
     filters/     volume.py             enrichers/ mexc.py
-    notifiers/   telegram.py, console.py
+    notifiers/   telegram.py, console.py, channels.py (stored channels, secrets encrypted)
     exceptions/  errors.py: every custom error
     config/      server settings (settings.py)
     db/          orm/ (base.py, tables.py), session.py, queries.py
     workers/     scheduler.py: runs every enabled setup when its candle closes
-    api/         routes/ (auth, setups, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
-    security/    passwords.py (argon2), tokens.py (JWT)
+    api/         routes/ (auth, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
+    security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet)
     main.py      the FastAPI app
     schemas.py   shared models, settings and enums
                  everything is imported as backend.src.<module>
 scripts/
   scanner.py, add_setup.py, save_fixtures.py
-  setup/         sets things up: database.py (databases, URLs in .env), jwt_secret.py
+  setup/         sets things up: database.py (databases, URLs in .env), jwt_secret.py,
+                 encryption_key.py
   test/          checks a running podi: api.py
 tests/
   backend/       offline tests, laid out like the plug-ins

@@ -9,7 +9,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from backend.src.db.orm.tables import ScanSetup, SignalRow, User
+from backend.src.db.orm.tables import NotifierChannel, ScanSetup, SignalRow, User
 from backend.src.schemas import ScanConfig, Signal
 
 
@@ -106,3 +106,29 @@ def user_setup(session: Session, user_id: int, setup_id: int) -> ScanSetup | Non
     """The setup, only if it belongs to that user."""
     setup = session.get(ScanSetup, setup_id)
     return setup if setup is not None and setup.user_id == user_id else None
+
+
+def add_channel(
+    session: Session, user_id: int, name: str, kind: str, settings: dict[str, Any], sealed: str
+) -> NotifierChannel:
+    """A notifier channel. `sealed` is its secret settings, already encrypted."""
+    channel = NotifierChannel(user_id=user_id, name=name, kind=kind, settings=settings, secrets=sealed)
+    session.add(channel)
+    session.flush()
+    return channel
+
+
+def user_channels(session: Session, user_id: int) -> list[NotifierChannel]:
+    query = select(NotifierChannel).where(NotifierChannel.user_id == user_id).order_by(NotifierChannel.id)
+    return list(session.scalars(query))
+
+
+def user_channel(session: Session, user_id: int, channel_id: int) -> NotifierChannel | None:
+    """The channel, only if it belongs to that user."""
+    channel = session.get(NotifierChannel, channel_id)
+    return channel if channel is not None and channel.user_id == user_id else None
+
+
+def setups_using(session: Session, channel_id: int) -> list[str]:
+    """Names of the setups that send to this channel."""
+    return list(session.scalars(select(ScanSetup.name).where(ScanSetup.channel_id == channel_id)))

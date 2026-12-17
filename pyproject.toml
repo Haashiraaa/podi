@@ -22,6 +22,7 @@ dependencies = [
     "pyjwt==2.15.1",              # login tokens
     "argon2-cffi==25.1.0",        # password hashing
     "email-validator==2.4.0",     # checks emails at sign-up (pydantic EmailStr)
+    "cryptography==51.0.1",       # encrypts bot tokens in the database (Fernet)
 ]
 
 [project.scripts]
