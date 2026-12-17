@@ -47,5 +47,5 @@ backend/
   src/
     scanner.py   original scanner, kept as the reference until the refactor is done
     podi/        the new package
-  tests/         offline tests
+tests/           offline tests
 ```
