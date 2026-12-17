@@ -47,13 +47,15 @@ backend/
   src/
     scanner.py   original scanner, kept as the reference until the refactor is done
     podi/        the new package
-tests/           offline tests, laid out like the plug-ins
-  strategies/momentum_v4/
-  sources/binance_futures/
-  filters/
-  enrichers/
-  notifiers/telegram/
+tests/
+  backend/       offline tests, laid out like the plug-ins
+    strategies/momentum_v4/
+    sources/binance_futures/
+    filters/
+    enrichers/
+    notifiers/telegram/
 ```
 
-Tests mirror the backend's plug-in folders: a test for `podi/notifiers/discord.py` goes in
-`tests/notifiers/discord/`. Shared candle fixtures are in `tests/conftest.py`.
+Backend tests mirror the plug-in folders: a test for `podi/notifiers/discord.py` goes in
+`tests/backend/notifiers/discord/`. Shared candle fixtures are in `tests/backend/conftest.py`.
+Frontend tests will go in `tests/frontend/`.

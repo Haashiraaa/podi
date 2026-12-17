@@ -1,7 +1,8 @@
 """Shared test data. Tests are laid out like the backend's plug-ins:
 
-    tests/strategies/<strategy>/   tests/sources/<source>/   tests/filters/
-    tests/enrichers/               tests/notifiers/<channel>/
+    tests/backend/strategies/<strategy>/   tests/backend/sources/<source>/
+    tests/backend/filters/                 tests/backend/enrichers/
+    tests/backend/notifiers/<channel>/
 
 Until the refactor lands they exercise the reference scanner (backend/src/scanner.py);
 each test moves to the matching podi module as that module is built.
