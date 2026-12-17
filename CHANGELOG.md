@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.1.4](https://github.com/Haashiraaa/podi/compare/podi-v0.1.3...podi-v0.1.4) (2026-12-17)
+
+
+### Refactoring
+
+* **notifiers:** move the MEXC tag and Telegram into plug-ins ([#11](https://github.com/Haashiraaa/podi/issues/11)) ([b441893](https://github.com/Haashiraaa/podi/commit/b4418934971d788e6401b0a1af0a20f51be79209))
+
 ## [0.1.3](https://github.com/Haashiraaa/podi/compare/podi-v0.1.2...podi-v0.1.3) (2026-12-17)
 
 
