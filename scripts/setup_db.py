@@ -1,8 +1,11 @@
 """Create or drop the podi databases in one command.
 
 The two databases come from DATABASE_URL (main) and TEST_DATABASE_URL (test), read from the
-environment or .env. Pick one with --main or --test; with neither, both are used.
+environment or .env. When either is missing, the script writes it at the top of .env first
+(user podi, a random password, databases podi and podi_test on localhost:5432).
+Pick one database with --main or --test; with neither, both are used.
 
+    python -m scripts.setup_db --sudo --migrate     # first time on Linux: user, databases, tables
     python -m scripts.setup_db                      # create both (skips any that exist)
     python -m scripts.setup_db --test               # create only the test database
     python -m scripts.setup_db --drop --test        # drop only the test database
@@ -11,8 +14,8 @@ environment or .env. Pick one with --main or --test; with neither, both are used
 
 Dropping the main database asks you to type its name first (or pass --yes): it deletes all data.
 
-The user in the URLs must be allowed to create databases. If it does not exist yet, pass an
-admin connection and the script creates it, with the password from the URL:
+The user in the URLs must be allowed to create databases. If it does not exist yet, --sudo
+creates it through `sudo -u postgres psql` (Linux), or --admin-url connects as an admin:
 
     python -m scripts.setup_db --admin-url postgresql+psycopg://postgres:PASSWORD@localhost/postgres
 """
@@ -20,17 +23,24 @@ admin connection and the script creates it, with the password from the URL:
 from __future__ import annotations
 
 import argparse
+import os
+import secrets
 import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
+from dotenv import dotenv_values
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import URL, make_url
-
-from backend.src.config import Settings
+from sqlalchemy.exc import OperationalError
 
 Ask = Callable[[str], str]
+
+ENV_FILE = Path(".env")
+URL_KEYS = {"DATABASE_URL": "podi", "TEST_DATABASE_URL": "podi_test"}  # variable -> database name
+DEFAULT_USER = "podi"
 
 
 @dataclass(frozen=True)
@@ -54,18 +64,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--test", action="store_true", help="only the test database (TEST_DATABASE_URL)")
     ap.add_argument("--migrate", action="store_true", help="run alembic upgrade head on the main database")
     ap.add_argument("--admin-url", help="connect as this user to create the app user and databases")
+    ap.add_argument("--sudo", action="store_true", help="create the app user with sudo -u postgres psql")
     ap.add_argument("--yes", action="store_true", help="drop the main database without asking")
     return ap.parse_args(argv)
 
 
-def pick_targets(args: argparse.Namespace, settings: Settings) -> list[Target]:
+def pick_targets(args: argparse.Namespace, urls: dict[str, str]) -> list[Target]:
     both = not (args.main or args.test)
-    chosen = [("main", settings.database_url, args.main or both),
-              ("test", settings.test_database_url, args.test or both)]
-    missing = [label for label, url, wanted in chosen if wanted and not url]
-    if missing:
-        names = " and ".join("DATABASE_URL" if m == "main" else "TEST_DATABASE_URL" for m in missing)
-        sys.exit(f"{names} not set. Add it to .env (see .env.example).")
+    chosen = [("main", urls.get("DATABASE_URL", ""), args.main or both),
+              ("test", urls.get("TEST_DATABASE_URL", ""), args.test or both)]
     return [Target(label, make_url(url)) for label, url, wanted in chosen if wanted]
 
 
@@ -137,19 +144,72 @@ def act(target: Target, args: argparse.Namespace, ask: Ask) -> None:
             create(conn, target)
 
 
-def migrate() -> int:
-    print("main: alembic upgrade head")
-    return subprocess.call([sys.executable, "-m", "alembic", "upgrade", "head"])
+def migrate(target: Target) -> int:
+    print(f"{target.label}: alembic upgrade head")
+    env = os.environ | {"DATABASE_URL": target.url.render_as_string(hide_password=False)}
+    return subprocess.call([sys.executable, "-m", "alembic", "upgrade", "head"], env=env)
 
 
-def main(argv: list[str] | None = None, ask: Ask = input) -> int:
+def current_urls(env_file: Path) -> dict[str, str]:
+    """The URL variables that are set, from the environment first, then .env."""
+    saved = dotenv_values(env_file) if env_file.exists() else {}
+    found = {key: os.environ.get(key) or saved.get(key) or "" for key in URL_KEYS}
+    return {key: value for key, value in found.items() if value}
+
+
+def new_urls(known: dict[str, str]) -> dict[str, str]:
+    """URLs for the missing variables, sharing the user and password of a known one if any."""
+    base = make_url(next(iter(known.values()))) if known else URL.create(
+        "postgresql+psycopg", username=DEFAULT_USER, password=secrets.token_urlsafe(18),
+        host="localhost", port=5432)
+    return {key: base.set(database=name).render_as_string(hide_password=False)
+            for key, name in URL_KEYS.items() if key not in known}
+
+
+def write_env_urls(env_file: Path) -> None:
+    """Puts any missing URL at the top of .env, replacing empty `KEY=` lines."""
+    missing = new_urls(current_urls(env_file))
+    if not missing:
+        return
+    old = env_file.read_text().splitlines() if env_file.exists() else []
+    kept = [line for line in old if line.strip() not in {f"{k}=" for k in missing}]
+    block = ["# Postgres, written by scripts/setup_db.py", *(f"{k}={v}" for k, v in missing.items()), ""]
+    env_file.write_text("\n".join(block + kept) + "\n")
+    os.environ.update(missing)
+    print(f"wrote {', '.join(missing)} to the top of {env_file}")
+
+
+def sudo_create_role(url: URL) -> None:
+    """Creates the app user as the postgres system user, or gives an existing one the URL's
+    password, so the URLs in .env always work. Linux only."""
+    name = (url.username or "").replace('"', '""')
+    literal = (url.username or "").replace("'", "''")
+    password = (url.password or "").replace("'", "''")
+    sql = (f"DO $$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolname = '{literal}') THEN "
+           f"ALTER ROLE \"{name}\" LOGIN CREATEDB PASSWORD '{password}'; ELSE "
+           f"CREATE ROLE \"{name}\" LOGIN CREATEDB PASSWORD '{password}'; END IF; END $$;")
+    subprocess.check_call(["sudo", "-u", "postgres", "psql", "-v", "ON_ERROR_STOP=1", "-q", "-c", sql])
+    print(f"user {url.username} is ready")
+
+
+def main(argv: list[str] | None = None, ask: Ask = input, env_file: Path = ENV_FILE) -> int:
     args = parse_args(argv)
-    targets = pick_targets(args, Settings())
+    write_env_urls(env_file)
+    targets = pick_targets(args, current_urls(env_file))
+    if args.sudo:
+        sudo_create_role(targets[0].url)
+    try:
+        run(targets, args, ask)
+    except OperationalError as exc:
+        sys.exit(f"Could not connect: {exc.orig}\nFirst time? Run again with --sudo (Linux) or --admin-url.")
+    main_db = next((t for t in targets if t.label == "main"), None)
+    return migrate(main_db) if args.migrate and not args.drop and main_db else 0
+
+
+def run(targets: list[Target], args: argparse.Namespace, ask: Ask) -> None:
     check_test_name(targets)
     for target in targets:
         act(target, args, ask)
-    wants_migrate = args.migrate and not args.drop and any(t.label == "main" for t in targets)
-    return migrate() if wants_migrate else 0
 
 
 if __name__ == "__main__":
