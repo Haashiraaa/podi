@@ -3,7 +3,7 @@
 import numpy as np
 import pandas as pd
 
-import scanner
+from backend.src import scanner
 
 
 def test_pivot_events_finds_a_single_peak():

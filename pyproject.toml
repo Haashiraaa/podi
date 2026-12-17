@@ -19,14 +19,10 @@ dev = [
     "pytest>=8",
 ]
 
-[tool.setuptools]
-package-dir = {"" = "backend/src"}
-py-modules = ["scanner"]
-
 [tool.setuptools.packages.find]
-where = ["backend/src"]
+include = ["backend*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--import-mode=importlib"
-pythonpath = ["backend/src"]
+pythonpath = ["."]

@@ -1,6 +1,6 @@
 """Coin filter: volume, daily range, listing age and top N."""
 
-import scanner
+from backend.src import scanner
 
 
 def rows():

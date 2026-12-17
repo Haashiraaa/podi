@@ -46,7 +46,8 @@ The tests run offline on generated candles; they need no internet or Binance acc
 backend/
   src/
     scanner.py   original scanner, kept as the reference until the refactor is done
-                 the plug-in modules (strategies/, sources/, notifiers/ ...) go here
+                 the plug-in modules (strategies/, sources/, notifiers/ ...) go here,
+                 imported as backend.src.<module>
 tests/
   backend/       offline tests, laid out like the plug-ins
     strategies/momentum_v4/

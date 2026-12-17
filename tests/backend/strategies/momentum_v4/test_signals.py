@@ -2,7 +2,7 @@
 
 import math
 
-import scanner
+from backend.src import scanner
 
 
 def test_analyze_runs_and_reports_state(frames):

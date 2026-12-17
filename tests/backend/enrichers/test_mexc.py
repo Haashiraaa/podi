@@ -1,6 +1,6 @@
 """MEXC listing enricher."""
 
-import scanner
+from backend.src import scanner
 
 
 def test_on_mexc_matches_names_and_multipliers():

@@ -1,6 +1,6 @@
 """Binance futures source: candle handling."""
 
-import scanner
+from backend.src import scanner
 
 
 def test_drop_forming_removes_open_candle(candles):

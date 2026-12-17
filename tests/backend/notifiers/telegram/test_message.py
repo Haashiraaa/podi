@@ -1,6 +1,6 @@
 """Telegram alert channel: message text."""
 
-import scanner
+from backend.src import scanner
 
 
 def test_decimals_from_tick():
