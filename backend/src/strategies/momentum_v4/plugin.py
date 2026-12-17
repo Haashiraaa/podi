@@ -17,6 +17,7 @@ from backend.src.schemas import (
 )
 from backend.src.strategies.base import Strategy
 from backend.src.strategies.momentum_v4.strategy import analyze
+from backend.src.strategies.momentum_v4.text import condition_text, levels_text
 
 BARS: dict[str, int] = {"4h": 200}  # every other timeframe: DEFAULT_BARS
 DEFAULT_BARS = 300
@@ -40,6 +41,8 @@ def to_signal(symbol: str, timeframe: Timeframe, event: SignalEvent) -> Signal:
         tp1=event["tp1"],
         tp2=event["tp2"],
         candle_open_time=int(event["ot"]),
+        headline=f"Condition: {condition_text(event)}",
+        notes=[levels_text(event)],
         context={key: event[key] for key in CONTEXT_KEYS},
     )
 

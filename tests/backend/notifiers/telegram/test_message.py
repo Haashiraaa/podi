@@ -1,26 +1,35 @@
-"""Telegram alert channel: message text."""
+"""Telegram alert channel: the message text matches what the scanner always sent."""
+
 from __future__ import annotations
 
-from backend.src import scanner
+from typing import cast
+
+from backend.src.notifiers.telegram import Telegram
+from backend.src.schemas import SignalEvent
+from backend.src.strategies.momentum_v4.plugin import to_signal
+
+EVENT = cast(SignalEvent, {
+    "i": 0, "ot": 0, "dir": 1, "kind": "trend", "half": False, "eff": 1, "h_reg": 1, "h1_reg": 1,
+    "width": 0.0, "entry": 57.98, "sl": 56.12, "tp1": 59.84, "tp2": 61.7, "dist_r": 2.3, "dist_s": 999.0,
+})
 
 
-def test_decimals_from_tick() -> None:
-    assert scanner.decimals_from_tick("0.0010") == 3
-    assert scanner.decimals_from_tick("1") == 0
-
-
-def test_build_message_lists_levels_with_coin_decimals() -> None:
-    ev = {"dir": 1, "kind": "trend", "half": False, "h_reg": 1, "h1_reg": 1,
-          "entry": 57.98, "sl": 56.12, "tp1": 59.84, "tp2": 61.7, "dist_r": 2.3, "dist_s": 1.1}
-    cfg = dict(scanner.CFG, include_context=True, mexc_tag=True)
-    msg = scanner.build_message("SOLUSDT", "30m", ev, 3, cfg, {"SOL_USDT"})
-    assert msg.splitlines() == [
+def test_message_lists_levels_with_coin_decimals() -> None:
+    signal = to_signal("SOLUSDT", "30m", EVENT)
+    signal.decimals = 3
+    signal.extras["MEXC"] = "yes"
+    assert Telegram().render(signal).splitlines() == [
         "SOLUSDT LONG 30m",
         "Condition: Trend (4H UP, 1H UP)",
         "Entry 57.980",
         "SL 56.120",
         "TP1 59.840",
         "TP2 61.700",
-        "Next resistance 2.3 ATR | next support 1.1 ATR",
+        "Next resistance 2.3 ATR | next support none",
         "MEXC: yes",
     ]
+
+
+def test_notes_can_be_switched_off() -> None:
+    text = Telegram({"show_notes": False}).render(to_signal("SOLUSDT", "30m", EVENT))
+    assert "Next resistance" not in text

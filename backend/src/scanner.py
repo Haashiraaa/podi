@@ -33,20 +33,21 @@ import argparse
 import json
 import logging
 import os
-import re
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from decimal import Decimal
 
 import pandas as pd
-import requests
 
+from backend.src.enrichers.mexc import MexcListing
 from backend.src.filters.volume import VolumeFilter
-from backend.src.sources.base import drop_forming, now_ms
+from backend.src.notifiers.telegram import Telegram
+from backend.src.sources.base import decimals_from_tick, drop_forming, now_ms
 from backend.src.sources.binance_futures import BinanceFutures
 from backend.src.strategies.momentum_v4 import DEFAULTS as MOMENTUM_V4_DEFAULTS
 from backend.src.strategies.momentum_v4 import REG_NAME, analyze
+from backend.src.strategies.momentum_v4.plugin import to_signal
+from backend.src.strategies.momentum_v4.text import condition_text
 
 # --------------------------------------------------------------------------------------
 # Settings (names follow the Pine inputs)
@@ -67,7 +68,6 @@ CFG = {
 }
 
 INTERVAL_MS = {"15m": 900_000, "30m": 1_800_000, "1h": 3_600_000, "4h": 14_400_000}
-MEXC_URL = "https://contract.mexc.com/api/v1/contract/detail"
 SCAN_DELAY_S = 6                                     # wait after the candle closes before scanning
 STATE_FILE = os.getenv("STATE_FILE", "sent_signals.json")
 CACHE_BARS = {"30m": 300, "15m": 300, "1h": 300, "4h": 200}
@@ -125,85 +125,16 @@ def load_universe(api, cfg):
     return select_symbols(rows, cfg), ticks
 
 
-def load_mexc():
-    """Set of MEXC futures symbols such as BTC_USDT, or None if the list could not be loaded."""
-    try:
-        r = requests.get(MEXC_URL, timeout=15)
-        data = r.json().get("data", [])
-        if isinstance(data, dict):
-            data = [data]
-        listed = {d["symbol"] for d in data if "symbol" in d}
-        return listed or None
-    except Exception as e:
-        log.warning("Could not load the MEXC list: %s", type(e).__name__)
-        return None
-
-
-def on_mexc(sym, listed):
-    if listed is None:
-        return None
-    base = sym[:-4] if sym.endswith("USDT") else sym
-    candidates = {base, re.sub(r"^(1000000|100000|10000|1000|1M)", "", base)}
-    return any(f"{b}_USDT" in listed for b in candidates)
-
-
-def decimals_from_tick(tick):
-    exp = Decimal(tick).normalize().as_tuple().exponent
-    return max(0, -exp)
-
-
 # --------------------------------------------------------------------------------------
-# Strategy: moved to backend/src/strategies/momentum_v4/
+# Strategy: backend/src/strategies/momentum_v4/
+# MEXC tag: backend/src/enrichers/mexc.py      Telegram: backend/src/notifiers/telegram.py
 # --------------------------------------------------------------------------------------
-
-# --------------------------------------------------------------------------------------
-# Messages and Telegram
-# --------------------------------------------------------------------------------------
-def condition_text(ev):
-    if ev["kind"] == "range":
-        return f"Ranging (4H {REG_NAME[ev['h_reg']]}, range width {ev['width']:.1f} ATR)"
-    if ev["half"]:
-        return f"Transition, half size (4H {REG_NAME[ev['h_reg']]}, 1H {REG_NAME[ev['h1_reg']]})"
-    return f"Trend (4H {REG_NAME[ev['h_reg']]}, 1H {REG_NAME[ev['h1_reg']]})"
-
-
-def build_message(sym, tf, ev, dec, cfg, mexc_listed):
-    f = lambda x: f"{x:.{dec}f}"
-    side = "LONG" if ev["dir"] == 1 else "SHORT"
-    lines = [f"{sym} {side} {tf}",
-             f"Condition: {condition_text(ev)}",
-             f"Entry {f(ev['entry'])}",
-             f"SL {f(ev['sl'])}",
-             f"TP1 {f(ev['tp1'])}",
-             f"TP2 {f(ev['tp2'])}"]
-    if cfg["include_context"]:
-        r = f"{ev['dist_r']:.1f} ATR" if ev["dist_r"] < 999 else "none"
-        s = f"{ev['dist_s']:.1f} ATR" if ev["dist_s"] < 999 else "none"
-        lines.append(f"Next resistance {r} | next support {s}")
-    if cfg["mexc_tag"]:
-        listed = on_mexc(sym, mexc_listed)
-        if listed is not None:
-            lines.append("MEXC: yes" if listed else "MEXC: not listed (Binance only)")
-    return "\n".join(lines)
-
-
-def tg_send(token, chat_id, text):
-    url = f"https://api.telegram.org/bot{token}/sendMessage"
-    for _ in range(5):
-        try:
-            r = requests.post(url, json={"chat_id": chat_id, "text": text}, timeout=20)
-        except requests.RequestException as e:
-            log.error("Telegram network error: %s", type(e).__name__)
-            time.sleep(3)
-            continue
-        if r.status_code == 200:
-            return True
-        if r.status_code == 429:
-            time.sleep(int(r.json().get("parameters", {}).get("retry_after", 5)) + 1)
-            continue
-        log.error("Telegram error %s: %s", r.status_code, r.text[:200])
-        time.sleep(2)
-    return False
+def make_signal(sym, tf, ev, ticks, mexc):
+    signal = to_signal(sym, tf, ev)
+    signal.decimals = decimals_from_tick(ticks.get(sym, "0.0001"))
+    if mexc is not None:
+        signal.extras.update(mexc.enrich(signal))
+    return signal
 
 
 def load_state():
@@ -234,7 +165,7 @@ def process_symbol(sym, api, cache, cfg):
     return analyze(df30, df4, df1, cfg)
 
 
-def scan(api, cache, symbols, ticks, cfg, state, dry_run, token, chat_id, mexc_listed):
+def scan(api, cache, symbols, ticks, cfg, state, dry_run, notifier, mexc):
     t0 = time.time()
     tf = cfg["timeframe"]
     found, failed, skipped = [], 0, 0
@@ -258,12 +189,12 @@ def scan(api, cache, symbols, ticks, cfg, state, dry_run, token, chat_id, mexc_l
                     found.append((sym, ev))
 
     for sym, ev in found:
-        msg = build_message(sym, tf, ev, decimals_from_tick(ticks.get(sym, "0.0001")), cfg, mexc_listed)
+        msg = notifier.render(make_signal(sym, tf, ev, ticks, mexc))
         if dry_run:
             print("\n" + msg)
             ok = True
         else:
-            ok = tg_send(token, chat_id, msg)
+            ok = notifier.send(msg)
             time.sleep(1.1)                          # stay under Telegram's per-chat limits
         if ok:
             state[sym] = ev["ot"]
@@ -273,7 +204,7 @@ def scan(api, cache, symbols, ticks, cfg, state, dry_run, token, chat_id, mexc_l
              time.time() - t0, len(symbols), len(found), failed, skipped)
 
 
-def run_check(api, sym, ticks, cfg, mexc_listed, bars=150):
+def run_check(api, sym, ticks, cfg, mexc, bars=150):
     cache = HtfCache()
     res = process_symbol(sym, api, cache, cfg)
     if res is None:
@@ -292,12 +223,12 @@ def run_check(api, sym, ticks, cfg, mexc_listed, bars=150):
     if res["trade_dir"]:
         print(f"Last signal still open: {'LONG' if res['trade_dir'] == 1 else 'SHORT'}, "
               f"{res['trade_dist']:.1f} ATR from entry, {'IN ZONE' if res['in_zone'] else 'late'}")
-    listed = on_mexc(sym, mexc_listed)
+    listed = mexc.listed(sym) if mexc is not None else None
     if listed is not None:
         print("MEXC:", "listed" if listed else "not listed")
 
 
-def list_universe(api, cfg, mexc_listed):
+def list_universe(api, cfg, mexc):
     rows, ticks = fetch_market(api, cfg)
     aged = [r for r in rows if r.age_days >= cfg["min_listing_days"]]
     print(f"USDT perpetuals trading on Binance futures: {len(rows)} ({len(aged)} listed at least {cfg['min_listing_days']} days)")
@@ -309,8 +240,9 @@ def list_universe(api, cfg, mexc_listed):
     chosen = select_symbols(rows, cfg)
     print(f"\nWith your settings (volume >= {cfg['min_quote_volume'] / 1e6:.0f}M, 24h range >= {cfg['min_range_pct']}%, "
           f"top_n {cfg['top_n']}): {len(chosen)} coins")
-    if mexc_listed is not None:
-        n_mexc = sum(1 for s in chosen if on_mexc(s, mexc_listed))
+    listed = [mexc.listed(s) for s in chosen] if mexc is not None else [None]
+    if None not in listed:
+        n_mexc = sum(listed)
         print(f"Of those, {n_mexc} are also listed on MEXC futures and {len(chosen) - n_mexc} are Binance only")
     print("Biggest 15:", ", ".join(chosen[:15]))
     print("Smallest 15:", ", ".join(chosen[-15:]))
@@ -342,14 +274,15 @@ def main():
     api = make_source(cfg)
     cache = HtfCache()
     state = load_state()
-    mexc_listed = load_mexc() if cfg["mexc_tag"] else None
+    mexc = MexcListing() if cfg["mexc_tag"] else None
+    notifier = Telegram({"bot_token": token, "chat_id": chat_id, "show_notes": cfg["include_context"]})
 
     if args.list_universe:
-        list_universe(api, cfg, mexc_listed)
+        list_universe(api, cfg, mexc)
         return
     if args.check:
         _, ticks = fetch_market(api, cfg)
-        run_check(api, args.check.upper(), ticks, cfg, mexc_listed)
+        run_check(api, args.check.upper(), ticks, cfg, mexc)
         return
 
     if args.symbols:
@@ -360,28 +293,26 @@ def main():
     log.info("Watching %d coins on %s", len(symbols), cfg["timeframe"])
 
     if args.once:
-        scan(api, cache, symbols, ticks, cfg, state, args.dry_run, token, chat_id, mexc_listed)
+        scan(api, cache, symbols, ticks, cfg, state, args.dry_run, notifier, mexc)
         return
 
     if not args.dry_run:
-        tg_send(token, chat_id, f"Scanner started: {len(symbols)} coins, {cfg['timeframe']}")
+        notifier.send(f"Scanner started: {len(symbols)} coins, {cfg['timeframe']}")
     last_refresh = time.time()
     step = INTERVAL_MS[cfg["timeframe"]] // 1000
     while True:
         next_close = (int(time.time()) // step + 1) * step + SCAN_DELAY_S
         time.sleep(max(0, next_close - time.time()))
-        if time.time() - last_refresh > 86400:       # refresh the coin list and MEXC list once a day
+        if time.time() - last_refresh > 86400:       # refresh the coin list once a day (MEXC refreshes itself)
             try:
                 if not args.symbols:
                     symbols, ticks = load_universe(api, cfg)
-                if cfg["mexc_tag"]:
-                    mexc_listed = load_mexc() or mexc_listed
                 last_refresh = time.time()
                 log.info("Coin list refreshed: %d coins", len(symbols))
             except Exception as e:
                 log.warning("Could not refresh the coin list: %s", e)
         try:
-            scan(api, cache, symbols, ticks, cfg, state, args.dry_run, token, chat_id, mexc_listed)
+            scan(api, cache, symbols, ticks, cfg, state, args.dry_run, notifier, mexc)
         except Exception as e:
             log.exception("Scan crashed: %s", e)
 
