@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.9.0](https://github.com/Haashiraaa/podi/compare/podi-v0.8.1...podi-v0.9.0) (2026-12-18)
+
+
+### Features
+
+* haashi error log, atomic writes and one shared logger ([#31](https://github.com/Haashiraaa/podi/issues/31)) ([f01f41f](https://github.com/Haashiraaa/podi/commit/f01f41fd1023d294ce857089ad4a581ef8321902))
+
 ## [0.8.1](https://github.com/Haashiraaa/podi/compare/podi-v0.8.0...podi-v0.8.1) (2026-12-17)
 
 
