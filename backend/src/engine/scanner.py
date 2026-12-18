@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -13,12 +12,12 @@ from backend.src.engine.candles import CandleCache, load_frames
 from backend.src.engine.state import SentStore
 from backend.src.enrichers.base import Enricher
 from backend.src.filters.base import CoinFilter
+from backend.src.logger import logger
 from backend.src.notifiers.base import Notifier
 from backend.src.schemas import TIMEFRAME_SECONDS, Market, ScanConfig, Signal, StrategyResult
 from backend.src.sources.base import DataSource, decimals_from_tick
 from backend.src.strategies.base import Strategy
 
-log = logging.getLogger(__name__)
 DEFAULT_TICK = "0.0001"
 
 
@@ -129,9 +128,8 @@ class Scanner:
         report = ScanReport(coins=len(symbols))
         fresh = self.collect(symbols, sent, report, deadline)
         self.deliver(fresh, sent, report)
-        log.info("scan done in %.0fs: %d coins, %d new signals, %d failed, %d skipped, %d late, %d stale",
-                 time.time() - t0, report.coins, len(fresh), report.failed, report.skipped,
-                 report.late, report.stale)
+        logger.info(f"scan done in {time.time() - t0:.0f}s: {report.coins} coins, {len(fresh)} new signals, "
+                    f"{report.failed} failed, {report.skipped} skipped, {report.late} late, {report.stale} stale")
         return report
 
     def collect(self, symbols: list[str], sent: SentStore, report: ScanReport,
@@ -154,13 +152,13 @@ class Scanner:
         try:
             return self.evaluate(symbol)
         except Exception as exc:
-            log.warning("%s failed: %s", symbol, exc)
+            logger.warning(f"{symbol} failed: {exc}")
             return Failed(symbol)
 
     def deliver(self, signals: list[Signal], sent: SentStore, report: ScanReport) -> None:
         for signal in signals:
             if not is_fresh(signal, self.clock()):
-                log.warning("%s %s: a newer candle has closed, signal not sent", signal.symbol, signal.timeframe)
+                logger.warning(f"{signal.symbol} {signal.timeframe}: a newer candle has closed, signal not sent")
                 report.stale += 1
                 continue
             ok = self.plugins.notifier.notify(self.finish(signal))

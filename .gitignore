@@ -30,3 +30,6 @@ htmlcov/
 .vscode/
 .idea/
 .DS_Store
+
+# error log (backend/src/logger.py)
+logs/

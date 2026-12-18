@@ -13,7 +13,6 @@ plug-ins in backend/src/ and the engine in backend/src/engine/.
 from __future__ import annotations
 
 import argparse
-import logging
 import os
 import sys
 import time
@@ -24,6 +23,7 @@ from pydantic import ValidationError
 
 from backend.src.engine import Plugins, Scanner, SentSignals
 from backend.src.enrichers.mexc import MexcListing
+from backend.src.logger import logger, report_error
 from backend.src.schemas import (
     SCAN_SECONDS,
     Market,
@@ -37,7 +37,6 @@ from backend.src.schemas import (
 VOLUME_FLOORS = (1e6, 5e6, 10e6, 25e6, 50e6, 100e6)
 ENV_FILTER = {"MIN_VOLUME": "min_quote_volume", "MIN_RANGE_PCT": "min_range_pct", "TOP_N": "top_n"}
 
-log = logging.getLogger("scanner")
 
 
 # --------------------------------------------------------------------------------------
@@ -169,9 +168,9 @@ def refresh_symbols(scanner: Scanner, symbols: list[str]) -> list[str]:
     try:
         fresh = scanner.universe()
     except Exception as exc:
-        log.warning("Could not refresh the coin list: %s", exc)
+        logger.warning(f"Could not refresh the coin list: {exc}")
         return symbols
-    log.info("Coin list refreshed: %d coins", len(fresh))
+    logger.info(f"Coin list refreshed: {len(fresh)} coins")
     return fresh
 
 
@@ -186,12 +185,11 @@ def run_forever(scanner: Scanner, symbols: list[str], sent: SentSignals, fixed: 
         try:
             scanner.scan(symbols, sent)
         except Exception as exc:
-            log.exception("Scan crashed: %s", exc)
+            report_error("Scan crashed", exc, "scanner command")
 
 
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         config = config_from_env(os.environ, args)
     except ValidationError as exc:
@@ -204,7 +202,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.check:
         return run_check(scanner, args.check.upper())
     symbols = pick_symbols(scanner, args.symbols)
-    log.info("Watching %d coins on %s", len(symbols), config.timeframe)
+    logger.info(f"Watching {len(symbols)} coins on {config.timeframe}")
     sent = SentSignals(config.state_file, persist=not args.dry_run)
     if args.once:
         scanner.scan(symbols, sent)

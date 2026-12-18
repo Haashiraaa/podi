@@ -9,7 +9,6 @@ closed. Sent signals are stored in the `signals` table, so a restart never sends
 
 from __future__ import annotations
 
-import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -22,13 +21,13 @@ from backend.src.db.orm.tables import ScanSetup
 from backend.src.db.session import create_session
 from backend.src.engine import DbSentSignals, Plugins, Scanner
 from backend.src.exceptions.errors import EncryptionError
+from backend.src.logger import logger, report_error
 from backend.src.notifiers.channels import channel_choice
 from backend.src.schemas import SCAN_SECONDS, ScanConfig
 
 TICK_S = min(SCAN_SECONDS.values())  # every scan timeframe closes on a 15 minute mark
 SCAN_DELAY_S = 6  # candles are complete on the exchange a few seconds after the close
 
-log = logging.getLogger("scheduler")
 
 ScannerFactory = Callable[[ScanConfig], Scanner]
 
@@ -88,7 +87,7 @@ class Scheduler:
             if setup.channel is not None:
                 config = config.model_copy(update={"notifier": channel_choice(setup.channel)})
         except (ValidationError, EncryptionError) as exc:
-            log.error("setup %s can't run, skipped: %s", setup.id, exc)
+            logger.error(f"setup {setup.id} can't run, skipped: {exc}")
             return None
         return SetupRow(setup.id, config)
 
@@ -100,11 +99,20 @@ class Scheduler:
             self.runners[row.id] = runner
         return runner
 
+    def safe_runner(self, row: SetupRow) -> Runner | None:
+        """The setup's runner, or None when its plug-ins can't be built (logged and saved),
+        so one broken setup never stops the others."""
+        try:
+            return self.runner_for(row)
+        except Exception as exc:
+            report_error(f"setup {row.id}: can't be built, skipped", exc, f"scheduler: setup {row.id} build")
+            return None
+
     def tick(self, tick: int) -> int:
         """Scans every setup whose candle closed at this tick. Returns how many ran."""
         rows = self.load_setups()
-        self.runners = {r.id: self.runner_for(r) for r in rows}
-        due = [self.runners[r.id] for r in rows if closes_at(r.config.timeframe, tick)]
+        self.runners = {r.id: runner for r in rows if (runner := self.safe_runner(r))}
+        due = [self.runners[r.id] for r in rows if r.id in self.runners and closes_at(r.config.timeframe, tick)]
         for runner in due:
             self.run(runner, deadline=tick + SCAN_SECONDS[runner.config.timeframe])
         return len(due)
@@ -115,8 +123,8 @@ class Scheduler:
         try:
             self.refresh(runner)
             runner.scanner.scan(runner.symbols, DbSentSignals(self.sessions, runner.setup_id), deadline)
-        except Exception:
-            log.exception("setup %s: scan failed", runner.setup_id)
+        except Exception as exc:
+            report_error(f"setup {runner.setup_id}: scan failed", exc, f"scheduler: setup {runner.setup_id} scan")
 
     def refresh(self, runner: Runner) -> None:
         """Reloads the coin list when it is older than the setup allows."""
@@ -125,14 +133,14 @@ class Scheduler:
             return
         runner.symbols = runner.scanner.universe()
         runner.refreshed_at = time.time()
-        log.info("setup %s: watching %d coins", runner.setup_id, len(runner.symbols))
+        logger.info(f"setup {runner.setup_id}: watching {len(runner.symbols)} coins")
 
     def run_forever(self) -> None:
-        log.info("scheduler started")
+        logger.info("scheduler started")
         while True:
             sleep_until_next_tick()
             ran = self.tick(current_tick(time.time()))
-            log.info("tick done: %d setups scanned", ran)
+            logger.info(f"tick done: {ran} setups scanned")
 
 
 def sleep_until_next_tick() -> None:
@@ -142,7 +150,6 @@ def sleep_until_next_tick() -> None:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     Scheduler().run_forever()
 
 

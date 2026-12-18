@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import pandas as pd
+from haashi.utility import FileHandler
 
 from backend.src.engine.candles import CandleCache, load_frames
 from backend.src.schemas import ScanConfig
@@ -117,7 +118,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{symbol}: skipped, not enough history")
             continue
         path = args.out / f"{symbol}.json"
-        path.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+        FileHandler().save_txt(json.dumps(data, separators=(",", ":")) + "\n", path)  # atomic
         print(f"{symbol}: {len(data['expected']['events'])} signals -> {path}")
         time.sleep(0.2)
     return 1 if failed else 0

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import logging
 import time
 
 import requests
 
 from backend.src.exceptions.errors import NotifierNotConfigured
+from backend.src.logger import logger
 from backend.src.notifiers.base import Notifier
 from backend.src.schemas import TelegramSettings
 
@@ -15,7 +15,6 @@ API_URL = "https://api.telegram.org"
 ATTEMPTS = 5
 TIMEOUT_S = 20
 
-log = logging.getLogger(__name__)
 
 
 class Telegram(Notifier):
@@ -43,7 +42,7 @@ class Telegram(Notifier):
         try:
             r = requests.post(self.url(), json={"chat_id": self.settings.chat_id, "text": text}, timeout=TIMEOUT_S)
         except requests.RequestException as exc:
-            log.error("Telegram network error: %s", type(exc).__name__)
+            logger.error(f"Telegram network error: {type(exc).__name__}")
             time.sleep(3)
             return False
         if r.status_code == 200:
@@ -59,5 +58,5 @@ def retry_after(r: requests.Response) -> float:
     """Seconds to wait after a failed response: Telegram's own hint when rate limited."""
     if r.status_code == 429:
         return int(r.json().get("parameters", {}).get("retry_after", 5)) + 1
-    log.error("Telegram error %s: %s", r.status_code, r.text[:200])
+    logger.error(f"Telegram error {r.status_code}: {r.text[:200]}")
     return 2
