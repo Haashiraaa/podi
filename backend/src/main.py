@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from backend.src.api.routes import auth, channels, plugins, recovery, setups
+from backend.src.api.routes import admin, auth, channels, plugins, recovery, setups
 from backend.src.config import get_settings
 from backend.src.exceptions.errors import RequestRateLimited
 from backend.src.logger import report_error
@@ -32,7 +32,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
-    for router in (auth.router, recovery.router, setups.router, channels.router, plugins.router):
+    for router in (auth.router, recovery.router, setups.router, channels.router, plugins.router, admin.router):
         app.include_router(router, prefix="/api")
     app.add_api_route("/api/health", health, methods=["GET"])
     app.add_exception_handler(RequestRateLimited, too_many)  # type: ignore[arg-type]

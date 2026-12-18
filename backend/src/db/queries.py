@@ -33,7 +33,8 @@ def add_setup(session: Session, user_id: int, name: str, config: ScanConfig) -> 
 
 def enabled_setups(session: Session) -> list[ScanSetup]:
     """Every setup the scheduler should run, oldest first."""
-    query = select(ScanSetup).where(ScanSetup.enabled).order_by(ScanSetup.id)
+    query = (select(ScanSetup).join(User).where(ScanSetup.enabled, User.is_active)
+             .order_by(ScanSetup.id))
     return list(session.scalars(query))
 
 
@@ -132,3 +133,20 @@ def user_channel(session: Session, user_id: int, channel_id: int) -> NotifierCha
 def setups_using(session: Session, channel_id: int) -> list[str]:
     """Names of the setups that send to this channel."""
     return list(session.scalars(select(ScanSetup.name).where(ScanSetup.channel_id == channel_id)))
+
+
+def count_setups(session: Session, user_id: int) -> int:
+    return session.scalar(select(func.count()).where(ScanSetup.user_id == user_id)) or 0
+
+
+def count_channels(session: Session, user_id: int) -> int:
+    return session.scalar(select(func.count()).where(NotifierChannel.user_id == user_id)) or 0
+
+
+def lock_user(session: Session, user_id: int) -> None:
+    """Holds the user's row until commit, so two requests can't both take the last free place."""
+    session.execute(select(User.id).where(User.id == user_id).with_for_update())
+
+
+def all_users(session: Session) -> list[User]:
+    return list(session.scalars(select(User).order_by(User.id)))

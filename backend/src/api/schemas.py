@@ -46,6 +46,39 @@ class UserOut(BaseModel):
         return self.email_verified_at is not None
 
 
+class UsageOut(BaseModel):
+    """How many someone has, and the most they may have (None: no limit)."""
+
+    used: int
+    limit: int | None
+
+
+class LimitsOut(BaseModel):
+    setups: UsageOut
+    channels: UsageOut
+
+
+class AdminUserOut(UserOut):
+    """A user as an admin sees them. max_* empty means the server default."""
+
+    is_active: bool
+    max_setups: int | None
+    max_channels: int | None
+    limits: LimitsOut
+
+
+class AdminUserPatch(BaseModel):
+    """Only the fields sent change. Send max_setups or max_channels as null to go back to
+    the server default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    is_active: bool | None = None
+    is_admin: bool | None = None
+    max_setups: int | None = Field(default=None, ge=0, le=1000)
+    max_channels: int | None = Field(default=None, ge=0, le=1000)
+
+
 class ForgotPasswordIn(BaseModel):
     email: EmailStr
 

@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     log_json: bool = False  # one JSON object per line, for log collectors on a server
     error_log_dir: str = "logs"  # errors with tracebacks, as JSON lines (backend/src/logger.py)
     cors_origins: list[str] = ["http://localhost:5173"]  # where the web app is served from
+    # How many setups and channels a person may have, unless an admin sets their own number
+    default_max_setups: int = Field(default=3, ge=0)
+    default_max_channels: int = Field(default=3, ge=0)
 
     # Email to users (confirm your address, reset your password). If any of host, user,
     # password, from or base URL is empty, email is off. Port 465 uses SSL from the start;

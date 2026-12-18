@@ -11,9 +11,9 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request,
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.src.api import limits
+from backend.src.api import limits, quotas
 from backend.src.api.deps import get_current_user
-from backend.src.api.schemas import LoginIn, RegisterIn, TokenOut, UserOut
+from backend.src.api.schemas import LimitsOut, LoginIn, RegisterIn, TokenOut, UserOut
 from backend.src.api.session import end_session, start_session
 from backend.src.config import get_settings
 from backend.src.db import queries
@@ -80,3 +80,9 @@ def logout(response: Response) -> None:
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.get("/limits", response_model=LimitsOut)
+def my_limits(user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> LimitsOut:
+    """How many setups and channels you have, and the most you may have (null: no limit)."""
+    return quotas.limits_of(db, user)

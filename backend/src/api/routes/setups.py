@@ -9,13 +9,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.src.api import quotas
 from backend.src.api.deps import get_current_user
 from backend.src.api.plugin_configs import plugin_problem, secret_in, without_secrets
 from backend.src.api.schemas import SetupIn, SetupOut, SetupPatch, SignalOut
 from backend.src.db import queries
 from backend.src.db.orm.tables import ScanSetup, SignalRow, User
 from backend.src.db.session import get_db
-from backend.src.schemas import ScanConfig
+from backend.src.schemas import Resource, ScanConfig
 
 router = APIRouter(prefix="/setups", tags=["setups"])
 
@@ -71,6 +72,7 @@ def list_setups(user: User = Depends(get_current_user), db: Session = Depends(ge
 def create_setup(body: SetupIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> SetupOut:
     check_config(body.config)
     channel_id = channel_for(db, user, body.channel_id)
+    quotas.require_room(db, user, Resource.SETUPS)
     try:
         setup = queries.add_setup(db, user.id, body.name, body.config)  # flushes: a taken name fails here
     except IntegrityError:

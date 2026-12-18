@@ -79,6 +79,21 @@ Login and sign-up are rate limited (`backend/src/api/limits.py`): 30 logins per 
 10 minutes, 5 wrong passwords per address and account per 10 minutes, 5 sign-ups per address
 per hour. Past a limit the API answers 429 with `Retry-After`.
 
+### Limits and admins
+
+Each person may have 3 setups and 3 channels (`DEFAULT_MAX_SETUPS`, `DEFAULT_MAX_CHANNELS` in
+`.env`); past that, creating one answers 403. `GET /api/auth/limits` shows what you use and your
+limit. Admins have no limits. Make your own account an admin after signing up:
+
+```bash
+python -m scripts.setup.admin you@example.com            # --remove takes it away
+```
+
+Admins get `/api/admin/users` (every account with its usage) and `PATCH /api/admin/users/{id}`
+with `max_setups`, `max_channels` (null goes back to the default), `is_active` and `is_admin`.
+A lower limit keeps what the person already has; they just can't add more. A switched-off
+account can't sign in and its setups stop running. Admins can't switch off or demote themselves.
+
 ### Email: confirm your address, reset your password
 
 podi sends these itself over SMTP (`backend/src/mail/`), like Kairon, so any provider with SMTP
@@ -153,7 +168,7 @@ backend/
     config/      server settings (settings.py)
     db/          orm/ (base.py, tables.py), session.py, queries.py
     workers/     scheduler.py: runs every enabled setup when its candle closes
-    api/         routes/ (auth, recovery, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
+    api/         routes/ (auth, recovery, setups, channels, plugins, admin), quotas.py, plugin_configs.py, deps.py, session.py, schemas.py (API models)
     security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet), ratelimit.py,
                  mail_tokens.py (one-time links)
     mail/        sender.py (SMTP), account.py (confirm and reset emails)
@@ -164,7 +179,7 @@ backend/
 scripts/
   scanner.py, add_setup.py, save_fixtures.py
   setup/         sets things up: database.py (databases, URLs in .env), jwt_secret.py,
-                 encryption_key.py
+                 encryption_key.py, admin.py (make an account an admin)
   test/          checks a running podi: api.py
 tests/
   backend/       offline tests, laid out like the plug-ins
