@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from backend.src.api import quotas
 from backend.src.api.deps import get_current_user
 from backend.src.api.schemas import ChannelIn, ChannelOut, ChannelPatch, ChannelTestOut
 from backend.src.db import queries
@@ -21,6 +22,7 @@ from backend.src.db.session import get_db
 from backend.src.exceptions.errors import NotifierError, UnknownPlugin
 from backend.src.notifiers.base import Notifier
 from backend.src.notifiers.channels import channel_choice, seal, secrets_set, split_settings, unseal
+from backend.src.schemas import Resource
 
 router = APIRouter(prefix="/channels", tags=["channels"])
 
@@ -72,6 +74,7 @@ def list_channels(user: User = Depends(get_current_user), db: Session = Depends(
 @router.post("", response_model=ChannelOut, status_code=status.HTTP_201_CREATED)
 def create_channel(body: ChannelIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)) -> ChannelOut:
     public, sealed = checked(body.kind, body.settings)
+    quotas.require_room(db, user, Resource.CHANNELS)
     try:
         channel = queries.add_channel(db, user.id, body.name, body.kind, public, sealed)
     except IntegrityError:

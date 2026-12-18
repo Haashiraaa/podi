@@ -378,6 +378,13 @@ class AccessClaims:
     issued_at: int
 
 
+class Resource(StrEnum):
+    """What a person's limits count (api/quotas.py)."""
+
+    SETUPS = "setups"
+    CHANNELS = "channels"
+
+
 class TokenPurpose(StrEnum):
     """What an emailed link is for (security/mail_tokens.py)."""
 

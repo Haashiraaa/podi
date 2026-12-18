@@ -48,6 +48,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
     email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # set by an admin; empty means the server default (DEFAULT_MAX_SETUPS / _CHANNELS)
+    max_setups: Mapped[int | None] = mapped_column(SmallInteger)
+    max_channels: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = created_column()
 
     setups: Mapped[list[ScanSetup]] = relationship(back_populates="user", passive_deletes=True)

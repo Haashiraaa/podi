@@ -38,6 +38,13 @@ def test_only_enabled_setups_are_scheduled(db: Session) -> None:
     assert [s.id for s in queries.enabled_setups(db)] == [on.id]
 
 
+def test_a_switched_off_accounts_setups_stop(db: Session) -> None:
+    saved = setup(db)
+    saved.user.is_active = False
+    db.flush()
+    assert queries.enabled_setups(db) == []
+
+
 def test_a_signal_is_stored_once_per_candle(db: Session) -> None:
     saved = setup(db)
     first = queries.record_signal(db, saved.id, signal())
