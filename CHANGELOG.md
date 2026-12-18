@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.10.0](https://github.com/Haashiraaa/podi/compare/podi-v0.9.0...podi-v0.10.0) (2026-12-18)
+
+
+### Features
+
+* **api:** email verification and password reset over SMTP ([#33](https://github.com/Haashiraaa/podi/issues/33)) ([80b2cdc](https://github.com/Haashiraaa/podi/commit/80b2cdccfb4fdcc9cb6926a25f87fd63f4739c39))
+
 ## [0.9.0](https://github.com/Haashiraaa/podi/compare/podi-v0.8.1...podi-v0.9.0) (2026-12-18)
 
 
