@@ -3,7 +3,7 @@ command line scanner keeps working without a database."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from functools import lru_cache
 
 from sqlalchemy import create_engine
@@ -37,3 +37,9 @@ def get_db() -> Iterator[Session]:
     """FastAPI dependency (phase 4): one session per request, always closed."""
     with create_session() as session:
         yield session
+
+
+def get_sessions() -> Callable[[], Session]:
+    """FastAPI dependency for work that runs after the answer (background tasks): a way to
+    open sessions of its own. Tests override it to hand out their own session."""
+    return create_session

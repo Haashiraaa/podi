@@ -7,7 +7,7 @@ confusing the two.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -15,9 +15,12 @@ from backend.src.api import limits
 from backend.src.api.deps import get_current_user
 from backend.src.api.schemas import LoginIn, RegisterIn, TokenOut, UserOut
 from backend.src.api.session import end_session, start_session
+from backend.src.config import get_settings
 from backend.src.db import queries
 from backend.src.db.orm.tables import User
-from backend.src.db.session import get_db
+from backend.src.db.session import get_db, get_sessions
+from backend.src.mail import account
+from backend.src.mail.account import Sessions
 from backend.src.security.passwords import DUMMY_HASH, hash_password, verify_password
 from backend.src.security.ratelimit import RateLimiter, client_ip, get_limiter
 
@@ -35,8 +38,10 @@ def signed_in(request: Request, response: Response, user: User) -> TokenOut:
 
 
 @router.post("/register", response_model=TokenOut, status_code=status.HTTP_201_CREATED)
-def register(body: RegisterIn, request: Request, response: Response, db: Session = Depends(get_db),
-             limiter: RateLimiter = Depends(get_limiter)) -> TokenOut:
+def register(body: RegisterIn, request: Request, response: Response, background: BackgroundTasks,
+             db: Session = Depends(get_db), limiter: RateLimiter = Depends(get_limiter),
+             sessions: Sessions = Depends(get_sessions)) -> TokenOut:
+    """Creates the account and, when email is set up, sends a confirm-your-address link."""
     limiter.consume([limits.register_attempts(client_ip(request))])
     if queries.user_by_email(db, body.email):
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_MAYBE_TAKEN)
@@ -46,6 +51,8 @@ def register(body: RegisterIn, request: Request, response: Response, db: Session
     except IntegrityError:  # another sign-up with the same email won the race
         db.rollback()
         raise HTTPException(status.HTTP_409_CONFLICT, EMAIL_MAYBE_TAKEN) from None
+    if get_settings().mail_config() is not None:
+        background.add_task(account.send_verification_quietly, sessions, user.id)
     return signed_in(request, response, user)
 
 

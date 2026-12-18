@@ -378,6 +378,25 @@ class AccessClaims:
     issued_at: int
 
 
+class TokenPurpose(StrEnum):
+    """What an emailed link is for (security/mail_tokens.py)."""
+
+    PASSWORD_RESET = "PASSWORD_RESET"
+    EMAIL_VERIFY = "EMAIL_VERIFY"
+
+
+@dataclass(frozen=True, slots=True)
+class MailConfig:
+    """How to send email to users (MAIL_* settings). base_url starts every emailed link."""
+
+    host: str
+    port: int
+    user: str
+    password: str
+    sender: str
+    base_url: str
+
+
 @dataclass(frozen=True, slots=True)
 class Rule:
     """A rate limit: at most `limit` events in `bucket` within `window` seconds."""

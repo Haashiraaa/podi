@@ -72,6 +72,17 @@ class NotifierNotConfigured(NotifierError):
 
 
 # --------------------------------------------------------------------------------------
+# Email to users
+# --------------------------------------------------------------------------------------
+class MailError(PodiError):
+    """An email could not be sent (the mail server refused it, or the network failed)."""
+
+
+class MailNotConfigured(MailError):
+    """The MAIL_* settings are not all filled in, so email to users is off."""
+
+
+# --------------------------------------------------------------------------------------
 # API
 # --------------------------------------------------------------------------------------
 class RequestRateLimited(PodiError):

@@ -13,7 +13,9 @@ points nowhere and the database tests are skipped.
 from __future__ import annotations
 
 import os
+import re
 from collections.abc import Callable, Iterator
+from email.message import EmailMessage
 
 import numpy as np
 import pandas as pd
@@ -61,6 +63,7 @@ def point_app_at_test_database() -> str | None:
 CONFIG_ERROR = point_app_at_test_database()
 os.environ["JWT_SECRET"] = "tests-only-" + "x" * 32  # never the real one
 os.environ["ENCRYPTION_KEY"] = Fernet.generate_key().decode()  # never the real one
+os.environ["MAIL_SMTP_HOST"] = ""  # email stays off, even if .env sets it; see the outbox fixture
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -154,7 +157,7 @@ def db(engine: Engine) -> Iterator[Session]:
 @pytest.fixture
 def client(db: Session) -> Iterator[TestClient]:
     """A test client of the API whose requests use the test's own database session."""
-    from backend.src.db.session import get_db
+    from backend.src.db.session import get_db, get_sessions
     from backend.src.main import app
     from backend.src.security.ratelimit import RateLimiter, get_limiter
 
@@ -163,6 +166,64 @@ def client(db: Session) -> Iterator[TestClient]:
 
     app.dependency_overrides[get_db] = same_session
     app.dependency_overrides[get_limiter] = lambda: RateLimiter(lambda: db)
+    app.dependency_overrides[get_sessions] = lambda: lambda: db  # background work too
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+# --------------------------------------------------------------------------------------
+# Email
+# --------------------------------------------------------------------------------------
+class Outbox:
+    """Every email the app 'sent' during a test. Nothing leaves the machine: the SMTP
+    connection is replaced by a fake that files each message here."""
+
+    def __init__(self) -> None:
+        self.messages: list[EmailMessage] = []
+        self.logins: list[tuple[str, str]] = []
+        self.error: Exception | None = None  # set it to make sending fail
+
+    def to(self, address: str) -> list[EmailMessage]:
+        return [m for m in self.messages if m["To"] == address]
+
+    def token_in(self, message: EmailMessage) -> str:
+        """The token from the link in an email."""
+        found = re.search(r"#token=([A-Za-z0-9_-]+)", str(message.get_content()))
+        assert found, "no link with a token in the email"
+        return found.group(1)
+
+
+class FakeSmtp:
+    def __init__(self, outbox: Outbox) -> None:
+        self.outbox = outbox
+
+    def __enter__(self) -> FakeSmtp:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def login(self, user: str, password: str) -> None:
+        self.outbox.logins.append((user, password))
+
+    def send_message(self, message: EmailMessage) -> None:
+        if self.outbox.error is not None:
+            raise self.outbox.error
+        self.outbox.messages.append(message)
+
+
+@pytest.fixture
+def outbox(monkeypatch: pytest.MonkeyPatch) -> Outbox:
+    """Turns email on, with made-up MAIL_* values, and catches what is sent."""
+    from backend.src.config import get_settings
+    from backend.src.mail import sender
+
+    box = Outbox()
+    settings = get_settings()
+    for name, value in {"mail_smtp_host": "smtp.test", "mail_smtp_user": "me@podi.test",
+                        "mail_smtp_password": "mail-password", "mail_from": "podi <me@podi.test>",
+                        "app_base_url": "https://podi.test/"}.items():
+        monkeypatch.setattr(settings, name, value)
+    monkeypatch.setattr(sender, "connect", lambda config: FakeSmtp(box))
+    return box

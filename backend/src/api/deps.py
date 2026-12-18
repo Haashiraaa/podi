@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from backend.src.api.session import CLIENT_HEADER, CLIENT_VALUE, COOKIE_NAME, SAFE_METHODS
 from backend.src.db.orm.tables import User
 from backend.src.db.session import get_db
+from backend.src.schemas import AccessClaims
 from backend.src.security.tokens import decode_access_token
 
 _bearer = HTTPBearer(auto_error=False)
@@ -38,9 +39,15 @@ def get_current_user(
 ) -> User:
     claims = decode_access_token(request_token(request, creds))
     user = db.get(User, claims.user_id) if claims else None
-    if user is None or not user.is_active:
+    if claims is None or user is None or not user.is_active or issued_before_password(claims, user):
         raise UNAUTHORIZED
     return user
+
+
+def issued_before_password(claims: AccessClaims, user: User) -> bool:
+    """A password change (reset) signs out every login made before it."""
+    changed = user.password_changed_at
+    return changed is not None and claims.issued_at < int(changed.timestamp())
 
 
 def require_admin(user: User = Depends(get_current_user)) -> User:

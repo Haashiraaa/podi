@@ -36,7 +36,7 @@ def created_column() -> Mapped[datetime]:
 
 
 class User(Base):
-    """An account. Sign-up, login and roles arrive with the API (plan phase 4)."""
+    """An account. password_changed_at cancels every login token issued before it (api/deps.py)."""
 
     __tablename__ = "users"
     __table_args__ = (CheckConstraint("email = lower(email)", name="email_lower_case"),)
@@ -46,6 +46,8 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255))
     is_admin: Mapped[bool] = mapped_column(Boolean, server_default=false())
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=true())
+    email_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_column()
 
     setups: Mapped[list[ScanSetup]] = relationship(back_populates="user", passive_deletes=True)
@@ -132,4 +134,25 @@ class RateLimitEvent(Base):
 
     id: Mapped[int] = id_column()
     bucket: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = created_column()
+
+
+class AuthToken(Base):
+    """A single-use token from an emailed link (security/mail_tokens.py). Only its SHA-256 is
+    kept. `email` is the address it was sent to: the link stops working if the account's
+    address changes."""
+
+    __tablename__ = "auth_tokens"
+    __table_args__ = (
+        CheckConstraint("purpose IN ('PASSWORD_RESET', 'EMAIL_VERIFY')", name="purpose_known"),
+        Index("ix_auth_tokens_user_id_purpose", "user_id", "purpose"),
+    )
+
+    id: Mapped[int] = id_column()
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    purpose: Mapped[str] = mapped_column(String(20))
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    email: Mapped[str] = mapped_column(String(320))
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_column()
