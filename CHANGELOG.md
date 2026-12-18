@@ -4,6 +4,13 @@ All notable changes to podi. Entries above the baseline are written automaticall
 release-please from commit messages when a release pull request is merged (see
 [docs/releasing.md](docs/releasing.md)), so do not edit them by hand.
 
+## [0.8.1](https://github.com/Haashiraaa/podi/compare/podi-v0.8.0...podi-v0.8.1) (2026-12-17)
+
+
+### Bug fixes
+
+* **engine:** stop a slow scan at the next candle close and drop stale signals ([#29](https://github.com/Haashiraaa/podi/issues/29)) ([f61e239](https://github.com/Haashiraaa/podi/commit/f61e239e79be3f886d6f691cf1f0d14765fcdfe2))
+
 ## [0.8.0](https://github.com/Haashiraaa/podi/compare/podi-v0.7.0...podi-v0.8.0) (2026-12-17)
 
 
