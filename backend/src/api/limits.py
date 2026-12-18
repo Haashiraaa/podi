@@ -1,7 +1,8 @@
 """Every rate limit the API enforces, in one place. Change a number here and nowhere else.
 
 Login counts every request per address, plus wrong passwords per address and account; an
-honest person is never slowed down. Sign-up counts every request per address.
+honest person is never slowed down. Sign-up counts every request per address. Emailed links
+are limited per address and per account, so nobody can flood an inbox through podi.
 """
 
 from __future__ import annotations
@@ -26,3 +27,22 @@ def login_failures(ip: str, email: str) -> Rule:
 
 def register_attempts(ip: str) -> Rule:
     return Rule(f"register:{ip}", 5, HOUR)
+
+
+def forgot_password_ip(ip: str) -> Rule:
+    return Rule(f"forgot:{ip}", 5, HOUR)
+
+
+def forgot_password_email(email: str) -> Rule:
+    """Reset emails to one inbox, whoever asks for them."""
+    return Rule(f"forgot-email:{digest(email)}", 3, HOUR)
+
+
+def link_failures(ip: str) -> Rule:
+    """Wrong or used links from one address: stops guessing tokens."""
+    return Rule(f"link-fail:{ip}", 10, 15 * MINUTE)
+
+
+def verification_sends(user_id: int) -> list[Rule]:
+    """Confirmation emails one account can ask for: one a minute, five an hour."""
+    return [Rule(f"verify-send-min:{user_id}", 1, MINUTE), Rule(f"verify-send:{user_id}", 5, HOUR)]

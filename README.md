@@ -79,6 +79,37 @@ Login and sign-up are rate limited (`backend/src/api/limits.py`): 30 logins per 
 10 minutes, 5 wrong passwords per address and account per 10 minutes, 5 sign-ups per address
 per hour. Past a limit the API answers 429 with `Retry-After`.
 
+### Email: confirm your address, reset your password
+
+podi sends these itself over SMTP (`backend/src/mail/`), like Kairon, so any provider with SMTP
+details works. Fill in the `MAIL_*` lines and `APP_BASE_URL` in `.env`; while any is empty, email
+is off and the rest of the API works as before. For local testing a Gmail account is enough:
+turn on 2-step verification, make an app password at https://myaccount.google.com/apppasswords,
+then
+
+```
+MAIL_SMTP_HOST=smtp.gmail.com
+MAIL_SMTP_PORT=465
+MAIL_SMTP_USER=you@gmail.com
+MAIL_SMTP_PASSWORD=the-16-letter-app-password
+MAIL_FROM=podi <you@gmail.com>
+APP_BASE_URL=http://localhost:5173
+```
+
+Sign-up emails a confirmation link (48 hours). The routes, all under `/api/auth`:
+
+- `POST forgot-password {email}`: emails a reset link (1 hour, works once). Always answers 202
+  with the same text, so nobody can learn which addresses have an account.
+- `POST reset-password {token, new_password}`: sets the password and signs out every earlier
+  login. A reset also confirms the address.
+- `POST verify-email {token}`: confirms the address. No login needed.
+- `POST send-verification`: signed in, sends a fresh confirmation link (503 when email is off).
+
+Links look like `APP_BASE_URL/reset-password#token=...` and `/verify-email#token=...`; the web app
+reads the token after `#` and posts it. Only a hash of each token is stored. `/api/auth/me` has
+`email_verified`. Limits: 5 reset requests per address and 3 per inbox per hour, 10 bad links per
+address per 15 minutes, 1 confirmation email a minute and 5 an hour per account.
+
 With the API running, `python -m scripts.test.api` checks it end to end (health, sign-up,
 setups, plug-ins, log out). Add `--email` and `--password` to use your own account.
 
@@ -122,8 +153,10 @@ backend/
     config/      server settings (settings.py)
     db/          orm/ (base.py, tables.py), session.py, queries.py
     workers/     scheduler.py: runs every enabled setup when its candle closes
-    api/         routes/ (auth, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
-    security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet), ratelimit.py
+    api/         routes/ (auth, recovery, setups, channels, plugins), plugin_configs.py, deps.py, session.py, schemas.py (API models)
+    security/    passwords.py (argon2), tokens.py (JWT), crypto.py (Fernet), ratelimit.py,
+                 mail_tokens.py (one-time links)
+    mail/        sender.py (SMTP), account.py (confirm and reset emails)
     main.py      the FastAPI app
     logger.py    the shared logger and the error log (haashi)
     schemas.py   shared models, settings and enums

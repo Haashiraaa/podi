@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
 from backend.src.schemas import ScanConfig
 
@@ -37,7 +37,36 @@ class UserOut(BaseModel):
     id: int
     email: str
     is_admin: bool
+    email_verified_at: datetime | None
     created_at: datetime
+
+    @computed_field
+    @property
+    def email_verified(self) -> bool:
+        return self.email_verified_at is not None
+
+
+class ForgotPasswordIn(BaseModel):
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lower_case(cls, email: str) -> str:
+        return email.lower()
+
+
+class LinkTokenIn(BaseModel):
+    """The token from an emailed link (the part after #token=)."""
+
+    token: str = Field(min_length=20, max_length=200)
+
+
+class ResetPasswordIn(LinkTokenIn):
+    new_password: str = Field(min_length=MIN_PASSWORD, max_length=MAX_PASSWORD)
+
+
+class MessageOut(BaseModel):
+    message: str
 
 
 class TokenOut(BaseModel):
